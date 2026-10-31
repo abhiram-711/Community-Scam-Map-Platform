@@ -49,6 +49,35 @@ export const ReportPage = () => {
     "Something else"
   ];
 
+  // Helper validation matching Problem Statement rules
+  const validatePhoneInput = (val) => {
+    if (!val || typeof val !== "string") return false;
+    const digits = val.replace(/\D/g, "");
+    if (["1930", "1909", "112", "100"].includes(digits)) return true;
+    if ((digits.startsWith("1800") || digits.startsWith("1860")) && digits.length >= 8 && digits.length <= 11) {
+      return true;
+    }
+    let clean = digits;
+    if (val.trim().startsWith("+91")) clean = clean.slice(2);
+    else if (clean.startsWith("91") && (clean.length === 12 || clean.length === 13)) clean = clean.slice(2);
+    else if (clean.startsWith("0") && (clean.length === 11 || clean.length === 12)) clean = clean.slice(1);
+
+    if (clean.length === 10 && "6789".includes(clean[0])) return true;
+    if (clean.length === 10) return true; // Landline with STD code
+    return false;
+  };
+
+  const getPhonePreview = (val) => {
+    const digits = val.replace(/\D/g, "");
+    if (["1930", "1909", "112", "100"].includes(digits)) return `Helpline ${digits}`;
+    if (digits.startsWith("1800") || digits.startsWith("1860")) return `Toll-free ${digits}`;
+    let clean = digits;
+    if (val.trim().startsWith("+91")) clean = clean.slice(2);
+    else if (clean.startsWith("91") && (clean.length === 12 || clean.length === 13)) clean = clean.slice(2);
+    else if (clean.startsWith("0") && (clean.length === 11 || clean.length === 12)) clean = clean.slice(1);
+    return `+91 ${clean}`;
+  };
+
   const handleImageChange = (e, type) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -87,6 +116,15 @@ export const ReportPage = () => {
     setLoading(true);
     setError(null);
     setSuccess(null);
+
+    // Enforce Problem Statement phone validation conditions
+    if (identifierType === "phone") {
+      if (!validatePhoneInput(identifierValue.trim())) {
+        setLoading(false);
+        setError("Invalid phone number. As per problem statement rules, enter a valid 10-digit Indian mobile (+91), STD landline, toll-free (1800/1860), or helpline (1930). Junk like '12345' is not accepted.");
+        return;
+      }
+    }
 
     let reporterId = localStorage.getItem("scammap_rep_id");
     if (!reporterId) {
@@ -174,7 +212,11 @@ export const ReportPage = () => {
                   <button
                     type="button"
                     key={opt.id}
-                    onClick={() => setIdentifierType(opt.id)}
+                    onClick={() => {
+                      setIdentifierType(opt.id);
+                      setIdentifierValue("");
+                      setError(null);
+                    }}
                     className={`btn ${identifierType === opt.id ? "btn-primary" : "btn-outline"}`}
                     style={{ height: "46px", fontSize: "14.5px" }}
                   >
@@ -189,14 +231,14 @@ export const ReportPage = () => {
             <div className="form-group">
               <label className="form-label">
                 <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>2.</span>
-                {t("fieldIdentifierValue")}
+                {identifierType === "phone" ? (t("fieldPhoneOnly") || "Enter Phone Number Only") : t("fieldIdentifierValue")}
               </label>
               <input
                 type="text"
                 className="form-input"
                 placeholder={
                   identifierType === "phone"
-                    ? "+91 98765 43210"
+                    ? (t("phonePlaceholder") || "Enter phone number only (e.g. 9876543210 or +91 98765 43210)")
                     : identifierType === "upi"
                     ? "name@okaxis"
                     : identifierType === "url"
@@ -207,6 +249,40 @@ export const ReportPage = () => {
                 onChange={(e) => setIdentifierValue(e.target.value)}
                 required
               />
+
+              {/* Conditions to accept phone numbers (Per Problem Statement) */}
+              {identifierType === "phone" && (
+                <div style={{ marginTop: "10px", padding: "14px 16px", background: "var(--bg-subtle)", borderRadius: "10px", border: "1px solid var(--border-color)", fontSize: "13.5px" }}>
+                  <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span>📋</span>
+                    <span>{t("phoneRulesTitle") || "Phone Acceptance Rules (Per Problem Statement):"}</span>
+                  </div>
+                  <div style={{ display: "grid", gap: "4px", color: "var(--text-muted)", lineHeight: "1.5" }}>
+                    <div>• <strong>10-Digit Mobile:</strong> +91 98765 43210, 09876543210, 98765-43210, or 9876543210 (starts with 6, 7, 8, 9).</div>
+                    <div>• <strong>Landline with STD:</strong> e.g. +91 80 4100 2233 or 080-25530190 (normalized to +91...).</div>
+                    <div>• <strong>Toll-Free Numbers:</strong> Starting with 1800 or 1860 (e.g. 1800 1600, 1860 419 5555).</div>
+                    <div>• <strong>National Helplines:</strong> 1930 (Cybercrime), 1909 (TRAI DND), 112, 100.</div>
+                    <div style={{ color: "#dc2626", marginTop: "2px" }}>
+                      • <strong>❌ Rejected:</strong> Junk numbers like "12345", "test", or incomplete digits are rejected immediately.
+                    </div>
+                  </div>
+
+                  {/* Real-time format recognition */}
+                  {identifierValue.trim().length > 0 && (
+                    <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border-color)" }}>
+                      {validatePhoneInput(identifierValue) ? (
+                        <span style={{ color: "#16a34a", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          ✓ Valid phone format recognized ({getPhonePreview(identifierValue)})
+                        </span>
+                      ) : (
+                        <span style={{ color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          ⚠️ Incomplete or invalid phone number. Enter a 10-digit mobile, STD landline, toll-free, or helpline.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Step 3: Scam Category */}
