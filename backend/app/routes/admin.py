@@ -48,7 +48,7 @@ def list_moderator_reports(
     """
     query = db.query(Report)
     if status_filter == "flagged":
-        query = query.filter((Report.trust_score < 2.0) | (Report.is_accepted == False))
+        query = query.filter((Report.trust_score < 2.5) | (Report.is_accepted == False))
     elif status_filter == "accepted":
         query = query.filter(Report.is_accepted == True)
 

@@ -224,3 +224,96 @@ def test_unreported_identifier(test_db):
     verdict_info = engine.compute_identifier_verdict(test_db, ntype, nval)
     assert verdict_info["verdict"] == "NO_REPORTS"
     assert verdict_info["distinct_reporters"] == 0
+
+def test_rank_thresholds_exact(test_db):
+    """
+    Scenario 7: Explicit threshold verification:
+    - Score < 2.5 -> REJECTED (is_accepted: False)
+    - Score 2.5 - 4.0 -> UNVERIFIED (is_accepted: True)
+    - Score 4.0 - 7.0 -> LIKELY_SCAM (is_accepted: True)
+    - Score >= 7.0 -> MOST_LIKELY_SCAM (is_accepted: True)
+    """
+    engine = TrustEngine()
+
+    # 1. Negative penalty causing score < 2.5 -> REJECTED
+    eval_rejected = engine.evaluate_incoming_report(
+        db=test_db,
+        normalized_type="phone",
+        normalized_value="+919999900099",
+        reporter_id="rep_test_penalized",
+        ip_prefix="103.1.1",
+        note="Too short" # Has no screenshot, note < 30, but repeated submission or penalty
+    )
+    # Without screenshot, initial baseline is 2.5, but with a penalty (e.g. repeated report)
+    # Let's add an existing report to trigger repeat penalty (-2.0)
+    test_db.add(Report(
+        report_id="rep_exist_1",
+        case_id="case_exist",
+        occurred_at=datetime.now(timezone.utc),
+        reporter_id="rep_test_penalized",
+        ip_prefix="103.1.1",
+        channel="Phone call",
+        scam_type="digital-arrest",
+        identifier_type="phone",
+        identifier_value="+91 99999 00099",
+        normalized_value="+919999900099",
+        masked_display_value="99XXXXX099",
+        pincode="560102",
+        is_accepted=True,
+        trust_score=2.5
+    ))
+    test_db.commit()
+
+    eval_repeat = engine.evaluate_incoming_report(
+        db=test_db,
+        normalized_type="phone",
+        normalized_value="+919999900099",
+        reporter_id="rep_test_penalized",
+        ip_prefix="103.1.1",
+        note="Short"
+    )
+    assert eval_repeat["trust_score"] < 2.5
+    assert eval_repeat["is_accepted"] is False
+    assert eval_repeat["trust_rank"] == "REJECTED"
+
+    # 2. Score 2.5 -> UNVERIFIED
+    eval_unverified = engine.evaluate_incoming_report(
+        db=test_db,
+        normalized_type="phone",
+        normalized_value="+918888800088",
+        reporter_id="rep_fresh_1",
+        ip_prefix="103.1.2",
+        note="Fresh clean unverified report"
+    )
+    assert eval_unverified["trust_score"] == 2.5
+    assert eval_unverified["is_accepted"] is True
+    assert eval_unverified["trust_rank"] == "UNVERIFIED"
+
+    # 3. Screenshot (+2.5) + UTR (+2.0) = 4.5 -> LIKELY_SCAM (4.0 - 7.0)
+    eval_likely = engine.evaluate_incoming_report(
+        db=test_db,
+        normalized_type="phone",
+        normalized_value="+917777700077",
+        reporter_id="rep_fresh_2",
+        ip_prefix="103.1.3",
+        payment_screenshot="data:image/png;base64,valid_screenshot_data_here_1234567890",
+        note="Transfer ref 123456789012 payment made to scammer"
+    )
+    assert 4.0 <= eval_likely["trust_score"] < 7.0
+    assert eval_likely["is_accepted"] is True
+    assert eval_likely["trust_rank"] == "LIKELY_SCAM"
+
+    # 4. In external DB (+3.0) + Screenshot (+2.5) + UTR (+2.0) = 7.5 -> MOST_LIKELY_SCAM (>= 7.0)
+    eval_most_likely = engine.evaluate_incoming_report(
+        db=test_db,
+        normalized_type="phone",
+        normalized_value="+919876543210", # Known CERT-In external DB entry (+3.0)
+        reporter_id="rep_fresh_3",
+        ip_prefix="103.1.4",
+        payment_screenshot="data:image/png;base64,valid_screenshot_data_here_1234567890",
+        note="Transfer ref 987654321099 payment made to scammer"
+    )
+    assert eval_most_likely["trust_score"] >= 7.0
+    assert eval_most_likely["is_accepted"] is True
+    assert eval_most_likely["trust_rank"] == "MOST_LIKELY_SCAM"
+

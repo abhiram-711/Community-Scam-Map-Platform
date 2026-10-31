@@ -19,10 +19,10 @@ Scoring Formula:
     -2.5 invalid identifier or UTR format
 
 Rank Mapping:
-  < 2.0  -> REJECTED (Complaint rejected / filtered)
-  2 - 4  -> UNVERIFIED ("Unverified")
-  4 - 7  -> LIKELY_SCAM ("Likely Scam")
-  7+     -> MOST_LIKELY_SCAM ("Most Likely Scam")
+  < 2.5    -> REJECTED (Complaint rejected / filtered)
+  2.5 - 4  -> UNVERIFIED ("Unverified")
+  4 - 7    -> LIKELY_SCAM ("Likely Scam")
+  7+       -> MOST_LIKELY_SCAM ("Most Likely Scam")
 """
 import re
 import hashlib
@@ -131,7 +131,7 @@ class TrustEngine:
         """
         Evaluate an incoming report before saving using the weighted scoring formula:
         Returns:
-            - is_accepted: bool (rejected if score < 2.0)
+            - is_accepted: bool (rejected if score < 2.5)
             - is_merged: bool
             - trust_score: float
             - trust_rank: str (REJECTED, UNVERIFIED, LIKELY_SCAM, MOST_LIKELY_SCAM)
@@ -246,23 +246,23 @@ class TrustEngine:
         # Only explicit negative signals should prevent this baseline, regardless
         # of whether this is the first report for the identifier.
         if (
-            score < 2.0
+            score < 2.5
             and not ocr_res["has_screenshot"]
             and not any(item.startswith("-") for item in breakdown)
         ):
-            score = 2.0
-            breakdown.append("+2.0: Initial unverified registration")
+            score = 2.5
+            breakdown.append("+2.5: Initial unverified registration")
 
         # Rank Assignment:
-        # < 2 -> Reject the complaint
-        # 2 - 4 -> Unverified
-        # 4 - 7 -> Likely scam
-        # 7+ -> Most likely scam
-        if score < 2.0:
+        # < 2.5 -> Reject the complaint
+        # 2.5 - 4.0 -> Unverified
+        # 4.0 - 7.0 -> Likely scam
+        # 7.0+ -> Most likely scam
+        if score < 2.5:
             trust_rank = "REJECTED"
             is_accepted = False
             primary_reason = "Rejected: Insufficient evidence or conflicting signals"
-        elif 2.0 <= score < 4.0:
+        elif 2.5 <= score < 4.0:
             trust_rank = "UNVERIFIED"
             is_accepted = True
             primary_reason = "Unverified: Awaiting corroboration or payment proof"
@@ -399,8 +399,8 @@ class TrustEngine:
         # Calculate Aggregate Trust Score across accepted reports
         max_report_score = max(r.trust_score for r in accepted_reports) if accepted_reports else 0.0
         
-        # Accepted reports have at least baseline unverified score (2.0)
-        aggregate_score = max(2.0, max_report_score)
+        # Accepted reports have at least baseline unverified score (2.5)
+        aggregate_score = max(2.5, max_report_score)
         if distinct_reporter_count >= 3 and distinct_ips >= 2:
             aggregate_score = max(aggregate_score, 7.5) # Reaches Most Likely Scam
         elif distinct_reporter_count >= 2:
@@ -415,8 +415,8 @@ class TrustEngine:
             aggregate_score = min(3.5, aggregate_score)
 
         # Map to Public User-Facing Ranks:
-        # < 2 -> REJECTED (handled earlier if accepted_count == 0)
-        # 2 - 4 -> UNVERIFIED ("Unverified")
+        # < 2.5 -> REJECTED (handled earlier if accepted_count == 0)
+        # 2.5 - 4 -> UNVERIFIED ("Unverified")
         # 4 - 7 -> LIKELY_SCAM ("Likely Scam")
         # 7+ -> MOST_LIKELY_SCAM ("Most Likely Scam")
         if aggregate_score < 4.0:
