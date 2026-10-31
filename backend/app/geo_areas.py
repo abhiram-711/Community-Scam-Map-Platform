@@ -64,3 +64,18 @@ def find_areas_within_radius(center_pincode: str, radius_km: float) -> List[Dict
             
     nearby_areas.sort(key=lambda x: x["distance_km"])
     return nearby_areas
+
+def find_nearest_area(latitude: float, longitude: float) -> Dict[str, Any]:
+    """Find the closest registered geographic area to given coordinates."""
+    best_area = None
+    min_dist = float("inf")
+    for pin, info in AREA_DATABASE.items():
+        dist = haversine_distance_km(latitude, longitude, info["latitude"], info["longitude"])
+        if dist < min_dist:
+            min_dist = dist
+            best_area = info
+    
+    result = dict(best_area) if best_area else dict(AREA_DATABASE["560102"])
+    result["distance_km"] = round(min_dist, 2) if best_area else 0.0
+    return result
+

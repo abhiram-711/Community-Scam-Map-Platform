@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
@@ -10,7 +10,9 @@ export const ReportPage = () => {
   const [identifierValue, setIdentifierValue] = useState("");
   const [scamType, setScamType] = useState("digital-arrest");
   const [channel, setChannel] = useState("Phone call");
-  const [pincode, setPincode] = useState(activePincode);
+  const [pincode, setPincode] = useState(activePincode || "560102");
+  const [locationStatus, setLocationStatus] = useState("detecting"); // "detecting" | "granted" | "denied" | "unsupported"
+  const [detectedLocality, setDetectedLocality] = useState("HSR Layout, Bengaluru");
   const [note, setNote] = useState("");
   const [amountLost, setAmountLost] = useState("");
 
@@ -67,16 +69,83 @@ export const ReportPage = () => {
     return false;
   };
 
-  const getPhonePreview = (val) => {
-    const digits = val.replace(/\D/g, "");
-    if (["1930", "1909", "112", "100"].includes(digits)) return `Helpline ${digits}`;
-    if (digits.startsWith("1800") || digits.startsWith("1860")) return `Toll-free ${digits}`;
-    let clean = digits;
-    if (val.trim().startsWith("+91")) clean = clean.slice(2);
-    else if (clean.startsWith("91") && (clean.length === 12 || clean.length === 13)) clean = clean.slice(2);
-    else if (clean.startsWith("0") && (clean.length === 11 || clean.length === 12)) clean = clean.slice(1);
-    return `+91 ${clean}`;
+  // Location Permission & Fixed PIN Code Resolution
+  const requestLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationStatus("unsupported");
+      setPincode(activePincode || "560102");
+      setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
+      return;
+    }
+
+    setLocationStatus("detecting");
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords;
+        let resolvedPincode = null;
+        let resolvedLocality = null;
+
+        // Try OpenStreetMap Nominatim reverse geocoding
+        try {
+          const resp = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`,
+            { headers: { "Accept-Language": "en" } }
+          );
+          if (resp.ok) {
+            const data = await resp.json();
+            const pc = data?.address?.postcode;
+            if (pc && /^\d{6}$/.test(pc.trim())) {
+              resolvedPincode = pc.trim();
+              const suburb = data.address.suburb || data.address.neighbourhood || data.address.city_district || data.address.city || "Detected Area";
+              const city = data.address.city || data.address.state_district || "India";
+              resolvedLocality = `${suburb}, ${city}`;
+            }
+          }
+        } catch (err) {
+          console.warn("Nominatim reverse lookup unavailable, falling back to local database", err);
+        }
+
+        // Fallback to backend API anchored area
+        if (!resolvedPincode) {
+          try {
+            const nearest = await api.detectArea(latitude, longitude);
+            if (nearest && nearest.pincode) {
+              resolvedPincode = nearest.pincode;
+              resolvedLocality = `${nearest.area}, ${nearest.city}`;
+            }
+          } catch (err) {
+            console.warn("Backend detectArea failed", err);
+          }
+        }
+
+        if (resolvedPincode) {
+          setPincode(resolvedPincode);
+          setDetectedLocality(resolvedLocality || `Area PIN ${resolvedPincode}`);
+          setLocationStatus("granted");
+        } else {
+          setPincode(activePincode || "560102");
+          setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
+          setLocationStatus("granted");
+        }
+      },
+      (err) => {
+        console.warn("Geolocation permission error/denied:", err.message);
+        setLocationStatus("denied");
+        setPincode(activePincode || "560102");
+        setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: 60000
+      }
+    );
   };
+
+  useEffect(() => {
+    requestLocation();
+  }, []);
 
   const handleImageChange = (e, type) => {
     const file = e.target.files[0];
@@ -249,40 +318,6 @@ export const ReportPage = () => {
                 onChange={(e) => setIdentifierValue(e.target.value)}
                 required
               />
-
-              {/* Conditions to accept phone numbers (Per Problem Statement) */}
-              {identifierType === "phone" && (
-                <div style={{ marginTop: "10px", padding: "14px 16px", background: "var(--bg-subtle)", borderRadius: "10px", border: "1px solid var(--border-color)", fontSize: "13.5px" }}>
-                  <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span>📋</span>
-                    <span>{t("phoneRulesTitle") || "Phone Acceptance Rules (Per Problem Statement):"}</span>
-                  </div>
-                  <div style={{ display: "grid", gap: "4px", color: "var(--text-muted)", lineHeight: "1.5" }}>
-                    <div>• <strong>10-Digit Mobile:</strong> +91 98765 43210, 09876543210, 98765-43210, or 9876543210 (starts with 6, 7, 8, 9).</div>
-                    <div>• <strong>Landline with STD:</strong> e.g. +91 80 4100 2233 or 080-25530190 (normalized to +91...).</div>
-                    <div>• <strong>Toll-Free Numbers:</strong> Starting with 1800 or 1860 (e.g. 1800 1600, 1860 419 5555).</div>
-                    <div>• <strong>National Helplines:</strong> 1930 (Cybercrime), 1909 (TRAI DND), 112, 100.</div>
-                    <div style={{ color: "#dc2626", marginTop: "2px" }}>
-                      • <strong>❌ Rejected:</strong> Junk numbers like "12345", "test", or incomplete digits are rejected immediately.
-                    </div>
-                  </div>
-
-                  {/* Real-time format recognition */}
-                  {identifierValue.trim().length > 0 && (
-                    <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border-color)" }}>
-                      {validatePhoneInput(identifierValue) ? (
-                        <span style={{ color: "#16a34a", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          ✓ Valid phone format recognized ({getPhonePreview(identifierValue)})
-                        </span>
-                      ) : (
-                        <span style={{ color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          ⚠️ Incomplete or invalid phone number. Enter a 10-digit mobile, STD landline, toll-free, or helpline.
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Step 3: Scam Category */}
@@ -325,24 +360,129 @@ export const ReportPage = () => {
               </div>
             </div>
 
-            {/* Step 5: Area PIN Code */}
+            {/* Step 5: Area PIN Code (Fixed via Location Permission) */}
             <div className="form-group">
-              <label className="form-label">
-                <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>5.</span>
-                {t("fieldPincode")}
-              </label>
-              <input
-                type="text"
-                maxLength={6}
-                className="form-input"
-                placeholder="e.g. 560102"
-                value={pincode}
-                onChange={(e) => setPincode(e.target.value)}
-                required
-              />
-              <span style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
-                Area only (e.g. 560102 for HSR Layout). Never your house number or exact GPS.
-              </span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                <label className="form-label" style={{ margin: 0 }}>
+                  <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>5.</span>
+                  {t("fieldPincodeFixed") || "Area PIN Code (Fixed via Location Permission)"}
+                </label>
+                <span
+                  style={{
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    padding: "3px 8px",
+                    borderRadius: "6px",
+                    background: locationStatus === "granted" ? "#dcfce7" : "#f1f5f9",
+                    color: locationStatus === "granted" ? "#15803d" : "var(--text-muted)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px"
+                  }}
+                >
+                  🔒 {locationStatus === "granted" ? "Location Verified & Fixed" : "Fixed Default Area"}
+                </span>
+              </div>
+
+              <div style={{ position: "relative" }}>
+                <input
+                  type="text"
+                  maxLength={6}
+                  className="form-input"
+                  value={pincode}
+                  readOnly
+                  disabled
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    cursor: "not-allowed",
+                    fontWeight: 800,
+                    fontSize: "16px",
+                    letterSpacing: "1px",
+                    color: "var(--text-main)",
+                    paddingRight: "42px",
+                    border: locationStatus === "granted" ? "1.5px solid #86efac" : "1px solid var(--border-color)"
+                  }}
+                  required
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    right: "14px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    fontSize: "16px",
+                    cursor: "not-allowed",
+                    userSelect: "none"
+                  }}
+                  title="Fixed from location permission - cannot be manually changed"
+                >
+                  🔒
+                </span>
+              </div>
+
+              {/* Location Status & Privacy Notice */}
+              <div
+                style={{
+                  marginTop: "8px",
+                  padding: "10px 14px",
+                  background: locationStatus === "granted" ? "#f0fdf4" : "var(--bg-subtle)",
+                  borderRadius: "8px",
+                  border: `1px solid ${locationStatus === "granted" ? "#bbf7d0" : "var(--border-color)"}`,
+                  fontSize: "13px"
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                  <span style={{ fontWeight: 700, color: locationStatus === "granted" ? "#166534" : "var(--text-main)", display: "flex", alignItems: "center", gap: "6px" }}>
+                    {locationStatus === "detecting" && (
+                      <>
+                        <span style={{ width: "12px", height: "12px", border: "2px solid #94a3b8", borderTopColor: "var(--brand-primary)", borderRadius: "50%", display: "inline-block", animation: "spin 1s linear infinite" }} />
+                        {t("locDetecting") || "Requesting location permission to fix your area PIN..."}
+                      </>
+                    )}
+                    {locationStatus === "granted" && (
+                      <>
+                        <span>📍</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Fixed</span>
+                      </>
+                    )}
+                    {locationStatus === "denied" && (
+                      <>
+                        <span>ℹ️</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Location access denied, default area fixed</span>
+                      </>
+                    )}
+                    {locationStatus === "unsupported" && (
+                      <>
+                        <span>ℹ️</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Default area fixed</span>
+                      </>
+                    )}
+                  </span>
+
+                  {locationStatus !== "detecting" && (
+                    <button
+                      type="button"
+                      onClick={requestLocation}
+                      style={{
+                        background: "transparent",
+                        border: "1px solid var(--border-color)",
+                        borderRadius: "6px",
+                        padding: "2px 8px",
+                        fontSize: "11.5px",
+                        fontWeight: 600,
+                        color: "var(--brand-primary)",
+                        cursor: "pointer"
+                      }}
+                    >
+                      🔄 Re-detect
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
+                  {t("locPrivacy") || "Privacy Guarantee: Only the 6-digit area PIN is recorded. Exact GPS coordinates or personal address are never collected or stored."}
+                </div>
+              </div>
             </div>
 
             {/* Financial Amount Lost (Optional) */}

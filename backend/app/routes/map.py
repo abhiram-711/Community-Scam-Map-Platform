@@ -14,10 +14,29 @@ from backend.app.schemas import MapResponse, MapCluster
 from backend.app.geo_areas import (
     AREA_DATABASE,
     get_area_by_pincode,
-    find_areas_within_radius
+    find_areas_within_radius,
+    find_nearest_area
 )
 
 router = APIRouter(tags=["Map"])
+
+@router.get("/map/detect-area")
+def detect_nearest_area(
+    lat: float = Query(..., description="Latitude from GPS"),
+    lon: float = Query(..., description="Longitude from GPS")
+):
+    """Resolve device GPS coordinates to closest officially anchored community area pincode."""
+    area = find_nearest_area(lat, lon)
+    return {
+        "status": "success",
+        "pincode": area["pincode"],
+        "area": area["area"],
+        "city": area["city"],
+        "latitude": area["latitude"],
+        "longitude": area["longitude"],
+        "distance_km": area.get("distance_km", 0.0)
+    }
+
 
 @router.get("/map", response_model=MapResponse)
 def get_map_clusters(

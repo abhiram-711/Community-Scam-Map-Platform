@@ -81,6 +81,10 @@ class ApiClient {
     return this.request(`/map${q}`);
   }
 
+  async detectArea(lat, lon) {
+    return this.request(`/map/detect-area?lat=${lat}&lon=${lon}`);
+  }
+
   async getAlerts(pincode) {
     return this.request(`/alerts?pincode=${encodeURIComponent(pincode)}`);
   }
