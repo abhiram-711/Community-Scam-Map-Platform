@@ -46,26 +46,27 @@ export const DisputePage = () => {
   return (
     <div className="container" style={{ maxWidth: "1280px" }}>
       <div className="card">
-        <h1 className="card-title">Commercial & Identity Dispute Registration</h1>
+        <h1 className="card-title">Commercial & Merchant Dispute Registration</h1>
         <p className="card-subtitle">
-          If your legitimate store, business number, UPI, or website link has been mistakenly reported,
-          you may file a formal challenge for moderator review.
+          If your legitimate retail store, corporate phone line, UPI ID, or domain has been mistakenly reported,
+          file a formal challenge for expedited moderator review.
         </p>
 
         {submittedChallenge ? (
-          <div style={{ background: "#eff6ff", border: "2px solid #3b82f6", color: "#1e40af", padding: "24px", borderRadius: "var(--radius)", textAlign: "center" }}>
-            <div style={{ fontSize: "40px", marginBottom: "8px" }}>⚖️</div>
-            <h2 style={{ fontSize: "1.4rem", fontWeight: 800, marginBottom: "8px" }}>Dispute Under Active Review</h2>
-            <p style={{ fontSize: "1.05rem", marginBottom: "16px" }}>
-              Case Reference: <strong>{submittedChallenge.id}</strong>
-              <br />
-              Status: <span style={{ textTransform: "uppercase", fontWeight: 800 }}>{submittedChallenge.status}</span>
+          <div style={{ background: "#eff6ff", border: "1.5px solid #bfdbfe", color: "#1e40af", padding: "32px", borderRadius: "16px", textAlign: "center" }}>
+            <div style={{ fontSize: "44px", marginBottom: "12px" }}>⚖️</div>
+            <h2 style={{ fontSize: "1.45rem", fontWeight: 800, marginBottom: "8px" }}>Dispute Under Active Review</h2>
+            <p style={{ fontSize: "15px", marginBottom: "18px" }}>
+              Case Reference: <strong>{submittedChallenge.id}</strong> • Status:{" "}
+              <span style={{ textTransform: "uppercase", fontWeight: 800, background: "#dbeafe", padding: "2px 8px", borderRadius: "4px" }}>
+                {submittedChallenge.status}
+              </span>
             </p>
-            <div style={{ background: "white", padding: "14px", borderRadius: "8px", border: "1px solid #bfdbfe", textAlign: "left", marginBottom: "20px" }}>
-              <strong>Protection Applied:</strong> While this dispute is under review, our trust engine guarantees that this identifier (<em>{submittedChallenge.identifier}</em>) will <strong>NEVER</strong> be labeled as "Known Scam" on public lookups.
+            <div style={{ background: "var(--bg-surface)", padding: "16px", borderRadius: "10px", border: "1px solid #bfdbfe", textAlign: "left", marginBottom: "24px", maxWidth: "600px", margin: "0 auto 24px", fontSize: "14px", lineHeight: "1.6" }}>
+              🛡️ <strong>Immediate Protection Applied:</strong> While this dispute is under review, our trust engine guarantees that this identifier (<em>{submittedChallenge.identifier}</em>) is strictly shielded from being categorized as "Known Scam" on public lookups.
             </div>
             <Link to="/lookup" className="btn btn-primary">
-              Verify Lookup Status
+              Verify Identifier Status →
             </Link>
           </div>
         ) : (
@@ -89,7 +90,7 @@ export const DisputePage = () => {
               <input
                 type="text"
                 className="form-input"
-                placeholder="e.g. +91 80 4100 2233 or freshbakes@okaxis"
+                placeholder="e.g. +91 80 4100 2233 or merchant@okaxis"
                 value={identifierValue}
                 onChange={(e) => setIdentifierValue(e.target.value)}
                 required
@@ -101,7 +102,7 @@ export const DisputePage = () => {
               <input
                 type="text"
                 className="form-input"
-                placeholder="e.g. Fresh Bakes Indiranagar"
+                placeholder="e.g. Fresh Bakes Indiranagar Pvt Ltd"
                 value={claimantName}
                 onChange={(e) => setClaimantName(e.target.value)}
                 required
@@ -113,7 +114,7 @@ export const DisputePage = () => {
               <input
                 type="email"
                 className="form-input"
-                placeholder="owner@freshbakes.com"
+                placeholder="contact@freshbakes.com"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 required
@@ -121,11 +122,11 @@ export const DisputePage = () => {
             </div>
 
             <div className="form-group">
-              <label className="form-label">5. Proof / Verification Details</label>
+              <label className="form-label">5. Proof & Verification Details</label>
               <textarea
                 className="form-textarea"
                 rows={4}
-                placeholder="Provide GSTIN, MSME registration, telecom allotment letter, or shop license reference..."
+                placeholder="Provide GSTIN number, MSME registration, telecom allotment letter, or trade license reference..."
                 value={proofNote}
                 onChange={(e) => setProofNote(e.target.value)}
                 required
@@ -133,12 +134,18 @@ export const DisputePage = () => {
             </div>
 
             {error && (
-              <div style={{ background: "#fee2e2", border: "1.5px solid #f87171", color: "#991b1b", padding: "14px", borderRadius: "8px", marginBottom: "16px" }}>
-                ❌ {error}
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", padding: "14px 18px", borderRadius: "10px", marginBottom: "18px", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px" }}>
+                <span>❌</span>
+                <span>{error}</span>
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={loading}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: "100%", height: "50px", fontSize: "15px" }}
+              disabled={loading}
+            >
               {loading ? "Submitting Dispute..." : "Submit Formal Dispute"}
             </button>
           </form>

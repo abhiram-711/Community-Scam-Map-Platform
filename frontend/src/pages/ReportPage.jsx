@@ -130,17 +130,26 @@ export const ReportPage = () => {
   return (
     <div className="container" style={{ maxWidth: "1280px" }}>
       <div className="card">
-        <h1 className="card-title">{t("reportTitle")}</h1>
-        <p className="card-subtitle">{t("reportSubtitle")}</p>
+        {/* Header with privacy badge */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
+          <div>
+            <h1 className="card-title">{t("reportTitle")}</h1>
+            <p className="card-subtitle" style={{ marginBottom: "16px" }}>{t("reportSubtitle")}</p>
+          </div>
+          <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", padding: "6px 14px", borderRadius: "9999px", fontSize: "12.5px", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <span>🔒</span>
+            <span>100% Anonymous • No Account • No Exact GPS</span>
+          </div>
+        </div>
 
         {success ? (
-          <div style={{ background: "#ecfdf5", border: "2px solid #10b981", color: "#065f46", padding: "24px", borderRadius: "12px", textAlign: "center" }}>
-            <div style={{ fontSize: "40px", marginBottom: "10px" }}>✅</div>
-            <h2 style={{ fontSize: "1.4rem", fontWeight: 800, marginBottom: "8px" }}>Report Registered Safely</h2>
-            <p style={{ fontSize: "1.1rem", marginBottom: "20px" }}>{success}</p>
-            <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
+          <div style={{ background: "#ecfdf5", border: "1.5px solid #10b981", color: "#065f46", padding: "32px", borderRadius: "16px", textAlign: "center" }}>
+            <div style={{ fontSize: "44px", marginBottom: "12px" }}>✅</div>
+            <h2 style={{ fontSize: "1.5rem", fontWeight: 800, marginBottom: "8px" }}>Report Registered Safely</h2>
+            <p style={{ fontSize: "1.1rem", marginBottom: "24px", maxWidth: "600px", margin: "0 auto 24px" }}>{success}</p>
+            <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
               <button onClick={() => setSuccess(null)} className="btn btn-outline">
-                Report Another
+                Report Another Incident
               </button>
               <Link to="/map" className="btn btn-primary">
                 View Scam Map
@@ -151,8 +160,11 @@ export const ReportPage = () => {
           <form onSubmit={handleSubmit}>
             {/* Step 1: Identifier Type */}
             <div className="form-group">
-              <label className="form-label">1. {t("fieldIdentifierType")}</label>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "10px" }}>
+              <label className="form-label">
+                <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>1.</span>
+                {t("fieldIdentifierType")}
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px" }}>
                 {[
                   { id: "phone", label: "Phone Call / SMS", icon: "📞" },
                   { id: "upi", label: "UPI ID / QR", icon: "💳" },
@@ -164,9 +176,10 @@ export const ReportPage = () => {
                     key={opt.id}
                     onClick={() => setIdentifierType(opt.id)}
                     className={`btn ${identifierType === opt.id ? "btn-primary" : "btn-outline"}`}
-                    style={{ height: "48px", fontSize: "15px" }}
+                    style={{ height: "46px", fontSize: "14.5px" }}
                   >
-                    {opt.icon} {opt.label}
+                    <span>{opt.icon}</span>
+                    <span>{opt.label}</span>
                   </button>
                 ))}
               </div>
@@ -174,7 +187,10 @@ export const ReportPage = () => {
 
             {/* Step 2: Identifier Value */}
             <div className="form-group">
-              <label className="form-label">2. {t("fieldIdentifierValue")}</label>
+              <label className="form-label">
+                <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>2.</span>
+                {t("fieldIdentifierValue")}
+              </label>
               <input
                 type="text"
                 className="form-input"
@@ -195,7 +211,10 @@ export const ReportPage = () => {
 
             {/* Step 3: Scam Category */}
             <div className="form-group">
-              <label className="form-label">3. {t("fieldScamCategory")}</label>
+              <label className="form-label">
+                <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>3.</span>
+                {t("fieldScamCategory")}
+              </label>
               <select
                 className="form-select"
                 value={scamType}
@@ -209,9 +228,12 @@ export const ReportPage = () => {
               </select>
             </div>
 
-            {/* Step 4: Channel */}
+            {/* Step 4: Contact Channel */}
             <div className="form-group">
-              <label className="form-label">4. {t("fieldChannel")}</label>
+              <label className="form-label">
+                <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>4.</span>
+                {t("fieldChannel")}
+              </label>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                 {contactChannels.map((ch) => (
                   <button
@@ -219,7 +241,7 @@ export const ReportPage = () => {
                     key={ch}
                     onClick={() => setChannel(ch)}
                     className={`btn ${channel === ch ? "btn-primary" : "btn-outline"}`}
-                    style={{ height: "42px", fontSize: "14px", padding: "0 16px" }}
+                    style={{ height: "40px", fontSize: "14px", padding: "0 16px" }}
                   >
                     {ch}
                   </button>
@@ -229,7 +251,10 @@ export const ReportPage = () => {
 
             {/* Step 5: Area PIN Code */}
             <div className="form-group">
-              <label className="form-label">5. {t("fieldPincode")}</label>
+              <label className="form-label">
+                <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>5.</span>
+                {t("fieldPincode")}
+              </label>
               <input
                 type="text"
                 maxLength={6}
@@ -239,45 +264,45 @@ export const ReportPage = () => {
                 onChange={(e) => setPincode(e.target.value)}
                 required
               />
-              <span style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
-                Area only (e.g., 560102 for HSR Layout). Never your house address or GPS.
+              <span style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
+                Area only (e.g. 560102 for HSR Layout). Never your house number or exact GPS.
               </span>
             </div>
 
-            {/* Financial Amount (Optional) */}
+            {/* Financial Amount Lost (Optional) */}
             <div className="form-group">
               <label className="form-label">{t("fieldAmount")}</label>
               <input
                 type="number"
                 min="0"
                 className="form-input"
-                placeholder="e.g. 25000 (Enter 0 if no money was lost)"
+                placeholder="e.g. 25000 (Leave empty or 0 if no money was lost)"
                 value={amountLost}
                 onChange={(e) => setAmountLost(e.target.value)}
               />
             </div>
 
             {/* Evidence Screenshots Section (Dual Upload) */}
-            <div className="form-group" style={{ background: "var(--bg-subtle)", padding: "18px", borderRadius: "var(--radius)", border: "1.5px dashed var(--border-color)" }}>
-              <div style={{ fontWeight: 800, fontSize: "1.1rem", marginBottom: "4px" }}>
-                📸 Attach Screenshots for Evidence Verification
+            <div className="form-group" style={{ background: "var(--bg-subtle)", padding: "20px", borderRadius: "14px", border: "1.5px dashed var(--border-color)" }}>
+              <div style={{ fontWeight: 800, fontSize: "1.05rem", marginBottom: "4px", color: "var(--text-main)" }}>
+                📸 Attach Screenshots for Evidence Verification (Optional)
               </div>
-              <p style={{ fontSize: "0.9rem", color: "var(--text-muted)", marginBottom: "16px" }}>
-                Attaching authentic screenshots unlocks higher confidence and helps protect neighbors faster.
+              <p style={{ fontSize: "13.5px", color: "var(--text-muted)", marginBottom: "16px" }}>
+                Screenshots provide strong corroboration. The trust engine automatically detects and verifies 12-digit UPI UTR numbers from payment receipts via OCR.
               </p>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
                 {/* Image 1: Payment Proof */}
-                <div style={{ background: "white", padding: "14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
-                  <label style={{ display: "block", fontWeight: 700, fontSize: "0.95rem", marginBottom: "4px" }}>
+                <div style={{ background: "var(--bg-surface)", padding: "16px", borderRadius: "12px", border: "1px solid var(--border-color)" }}>
+                  <label style={{ display: "block", fontWeight: 700, fontSize: "14px", marginBottom: "4px", color: "var(--text-main)" }}>
                     💳 1. Payment / UPI Receipt Proof
                   </label>
-                  <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "10px" }}>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
                     Screenshot from GPay, PhonePe, Paytm, or Netbanking showing transfer details.
                   </p>
                   
                   {paymentPreview ? (
-                    <div style={{ position: "relative", textAlign: "center" }}>
+                    <div style={{ position: "relative", textAlign: "center", background: "#f8fafc", padding: "8px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
                       <img
                         src={paymentPreview}
                         alt="Payment Proof"
@@ -286,9 +311,9 @@ export const ReportPage = () => {
                       <button
                         type="button"
                         onClick={() => removeImage("payment")}
-                        style={{ display: "block", margin: "6px auto 0", background: "#fee2e2", color: "#dc2626", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: "bold", cursor: "pointer" }}
+                        style={{ display: "block", margin: "8px auto 0", background: "#fee2e2", color: "#dc2626", border: "none", padding: "4px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
                       >
-                        ✕ Remove
+                        ✕ Remove Image
                       </button>
                     </div>
                   ) : (
@@ -297,22 +322,22 @@ export const ReportPage = () => {
                       accept="image/*"
                       onChange={(e) => handleImageChange(e, "payment")}
                       className="form-input"
-                      style={{ padding: "8px", fontSize: "13px" }}
+                      style={{ padding: "8px 12px", fontSize: "13px" }}
                     />
                   )}
                 </div>
 
                 {/* Image 2: Communication Proof */}
-                <div style={{ background: "white", padding: "14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
-                  <label style={{ display: "block", fontWeight: 700, fontSize: "0.95rem", marginBottom: "4px" }}>
+                <div style={{ background: "var(--bg-surface)", padding: "16px", borderRadius: "12px", border: "1px solid var(--border-color)" }}>
+                  <label style={{ display: "block", fontWeight: 700, fontSize: "14px", marginBottom: "4px", color: "var(--text-main)" }}>
                     💬 2. Call Log / Chat Proof
                   </label>
-                  <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "10px" }}>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
                     Screenshot of call history, WhatsApp / Telegram message, or SMS.
                   </p>
                   
                   {commPreview ? (
-                    <div style={{ position: "relative", textAlign: "center" }}>
+                    <div style={{ position: "relative", textAlign: "center", background: "#f8fafc", padding: "8px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
                       <img
                         src={commPreview}
                         alt="Communication Proof"
@@ -321,9 +346,9 @@ export const ReportPage = () => {
                       <button
                         type="button"
                         onClick={() => removeImage("comm")}
-                        style={{ display: "block", margin: "6px auto 0", background: "#fee2e2", color: "#dc2626", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: "bold", cursor: "pointer" }}
+                        style={{ display: "block", margin: "8px auto 0", background: "#fee2e2", color: "#dc2626", border: "none", padding: "4px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
                       >
-                        ✕ Remove
+                        ✕ Remove Image
                       </button>
                     </div>
                   ) : (
@@ -332,7 +357,7 @@ export const ReportPage = () => {
                       accept="image/*"
                       onChange={(e) => handleImageChange(e, "comm")}
                       className="form-input"
-                      style={{ padding: "8px", fontSize: "13px" }}
+                      style={{ padding: "8px 12px", fontSize: "13px" }}
                     />
                   )}
                 </div>
@@ -345,20 +370,26 @@ export const ReportPage = () => {
               <textarea
                 className="form-textarea"
                 rows={3}
-                placeholder="What did they claim? (e.g. Man in police uniform called on WhatsApp claiming drugs found in courier...)"
+                placeholder="What did they claim? (e.g. Called claiming a courier parcel contained prohibited items and demanded immediate payment...)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
             </div>
 
             {error && (
-              <div style={{ background: "#fee2e2", border: "1.5px solid #f87171", color: "#991b1b", padding: "14px 18px", borderRadius: "8px", marginBottom: "16px", fontWeight: 600 }}>
-                ❌ {error}
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", padding: "14px 18px", borderRadius: "10px", marginBottom: "18px", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px" }}>
+                <span>❌</span>
+                <span>{error}</span>
               </div>
             )}
 
-            <button type="submit" className="btn btn-danger" style={{ width: "100%", height: "56px", fontSize: "1.15rem" }} disabled={loading}>
-              {loading ? "Registering..." : `🛡️ ${t("btnSubmitReport")}`}
+            <button
+              type="submit"
+              className="btn btn-danger"
+              style={{ width: "100%", height: "52px", fontSize: "1.1rem" }}
+              disabled={loading}
+            >
+              {loading ? "Registering Report Safely..." : `🛡️ ${t("btnSubmitReport")}`}
             </button>
           </form>
         )}

@@ -7,15 +7,15 @@ export const Navbar = () => {
   const location = useLocation();
 
   const navItems = [
-    { path: "/", label: t("navHome") },
-    { path: "/lookup", label: t("navLookup") },
-    { path: "/report", label: t("navReport") },
-    { path: "/map", label: t("navMap") },
-    { path: "/alerts", label: t("navAlerts") },
-    { path: "/safety", label: t("navSafety") },
-    { path: "/dispute", label: t("navDispute") },
-    { path: "/moderator", label: t("navModerator") },
-    { path: "/license", label: t("navLicense") }
+    { path: "/", label: t("navHome"), icon: "🏠" },
+    { path: "/lookup", label: t("navLookup"), icon: "🔍" },
+    { path: "/report", label: t("navReport"), icon: "✍️" },
+    { path: "/map", label: t("navMap"), icon: "🗺️" },
+    { path: "/alerts", label: t("navAlerts"), icon: "⚡" },
+    { path: "/safety", label: t("navSafety"), icon: "🛡️" },
+    { path: "/dispute", label: t("navDispute"), icon: "⚖️" },
+    { path: "/moderator", label: t("navModerator"), icon: "⚙️" },
+    { path: "/license", label: t("navLicense"), icon: "📜" }
   ];
 
   return (
@@ -24,12 +24,20 @@ export const Navbar = () => {
         <div className="nav-top">
           <Link to="/" className="brand-link">
             <div className="brand-icon">🛡️</div>
-            <span>{t("appName")}</span>
+            <div>
+              <span>{t("appName")}</span>
+              <span className="brand-pill">Verified</span>
+            </div>
           </Link>
 
           <div className="nav-controls">
-            <a href="tel:1930" className="helpline-pill" title="Call National Cybercrime Helpline 1930">
-              🚨 <span>1930 Helpline</span>
+            <a
+              href="tel:1930"
+              className="helpline-pill"
+              title="National Cybercrime Emergency Helpline 1930"
+            >
+              <span>🚨</span>
+              <span>1930 Helpline</span>
             </a>
 
             <select
@@ -47,28 +55,35 @@ export const Navbar = () => {
               onClick={() => setElderlyMode(!elderlyMode)}
               className={`btn-elderly-toggle ${elderlyMode ? "active" : ""}`}
               aria-pressed={elderlyMode}
+              title="Toggle Large High-Contrast View for Elderly Users"
             >
-              👓 {t("accessibilityToggle")}
+              <span>👓</span>
+              <span>{t("accessibilityToggle")}</span>
             </button>
           </div>
         </div>
 
-        <nav className="nav-links">
-          {navItems.map((item) => (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`nav-tab ${location.pathname === item.path ? "active" : ""}`}
-            >
-              {item.label}
-            </Link>
-          ))}
+        <nav className="nav-links" aria-label="Main Navigation">
+          {navItems.map((item) => {
+            const isActive = location.pathname === item.path;
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                className={`nav-tab ${isActive ? "active" : ""}`}
+              >
+                <span style={{ fontSize: "15px" }}>{item.icon}</span>
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
         </nav>
       </div>
 
       {licenseExpired && (
         <div className="license-banner">
-          ⚠️ <span>{t("licenseExpiredTitle")} — {t("licenseExpiredDesc")}</span>
+          <span>⚠️</span>
+          <span>{t("licenseExpiredTitle")} — {t("licenseExpiredDesc")}</span>
           <Link to="/license" style={{ textDecoration: "none" }}>
             <button>{t("btnUploadLicense")}</button>
           </Link>

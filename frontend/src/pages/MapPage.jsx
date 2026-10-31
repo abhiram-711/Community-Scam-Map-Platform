@@ -98,8 +98,9 @@ export const MapPage = () => {
           justify-content: center;
           font-weight: 800;
           font-size: 14px;
-          box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+          box-shadow: 0 4px 10px rgba(0,0,0,0.3);
           cursor: pointer;
+          transition: transform 0.15s ease;
         ">
           ${cl.count}
         </div>
@@ -120,7 +121,7 @@ export const MapPage = () => {
       if (cl.scam_breakdown && Object.keys(cl.scam_breakdown).length > 0) {
         breakdownRows = Object.entries(cl.scam_breakdown)
           .map(([stype, cnt]) => `
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; margin-bottom: 3px; background: #f8fafc; border-radius: 4px; font-size: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; margin-bottom: 3px; background: #f8fafc; border-radius: 6px; font-size: 12px; border: 1px solid #f1f5f9;">
               <span style="text-transform: capitalize; color: #1e293b; font-weight: 600;">
                 ${stype.replace(/-/g, " ")}
               </span>
@@ -133,43 +134,43 @@ export const MapPage = () => {
       }
 
       marker.bindPopup(`
-        <div style="font-family: system-ui, -apple-system, sans-serif; min-width: 210px; max-width: 270px; padding: 2px;">
+        <div style="font-family: inherit; min-width: 220px; max-width: 280px; padding: 4px;">
           <div style="font-weight: 800; font-size: 15px; color: #0f172a; margin-bottom: 2px;">
             ${cl.locality}, ${cl.city}
           </div>
-          <div style="color: #64748b; font-size: 12px; margin-bottom: 8px;">
-            PIN: ${cl.pincode}
+          <div style="color: #64748b; font-size: 12px; margin-bottom: 10px;">
+            PIN Code: ${cl.pincode}
           </div>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 13px;">
-            <span style="color: #475569;">Total Reports:</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px;">
+            <span style="color: #64748b; font-weight: 500;">Total Reports:</span>
             <strong style="font-size: 15px; color: #0f172a;">${cl.count}</strong>
           </div>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 13px;">
-            <span style="color: #475569;">Top Scam:</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px;">
+            <span style="color: #64748b; font-weight: 500;">Top Scam:</span>
             <strong style="text-transform: capitalize; color: #0f172a;">${cl.top_scam_type.replace(/-/g, " ")}</strong>
           </div>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px;">
-            <span style="color: #475569;">Severity:</span>
-            <span style="color: ${color}; font-weight: 800; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: ${color}15;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px;">
+            <span style="color: #64748b; font-weight: 500;">Severity Level:</span>
+            <span style="color: ${color}; font-weight: 800; font-size: 11px; padding: 2px 8px; border-radius: 9999px; background: ${color}15; border: 1px solid ${color}30;">
               ${cl.severity}
             </span>
           </div>
 
           ${breakdownRows ? `
             <div style="border-top: 1px solid #e2e8f0; padding-top: 8px; margin-top: 6px;">
-              <div style="font-weight: 700; font-size: 11px; color: #475569; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
-                Scams by Category:
+              <div style="font-weight: 700; font-size: 11px; color: #64748b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
+                Category Breakdown:
               </div>
-              <div style="max-height: 150px; overflow-y: auto;">
+              <div style="max-height: 140px; overflow-y: auto;">
                 ${breakdownRows}
               </div>
             </div>
           ` : ""}
         </div>
-      `, { maxWidth: 290 });
+      `, { maxWidth: 300 });
 
       markersLayerRef.current.addLayer(marker);
     });
@@ -191,51 +192,52 @@ export const MapPage = () => {
   return (
     <div className="container-fluid" style={{ maxWidth: "1680px" }}>
       <div className="card">
+        {/* Header Toolbar */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
           <div>
-            <h1 className="card-title" style={{ marginBottom: "4px" }}>{t("mapTitle")}</h1>
+            <h1 className="card-title" style={{ marginBottom: "2px" }}>{t("mapTitle")}</h1>
             <p className="card-subtitle" style={{ marginBottom: 0 }}>{t("mapSubtitle")}</p>
           </div>
 
-          <div style={{ display: "flex", gap: "8px" }}>
+          <div style={{ display: "inline-flex", background: "var(--bg-subtle)", padding: "4px", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
             <button
               onClick={() => setViewMode("map")}
               className={`btn ${viewMode === "map" ? "btn-primary" : "btn-outline"}`}
-              style={{ height: "42px", fontSize: "15px" }}
+              style={{ height: "38px", fontSize: "14px", border: "none", borderRadius: "8px" }}
             >
               🗺️ {t("viewMap")}
             </button>
             <button
               onClick={() => setViewMode("list")}
               className={`btn ${viewMode === "list" ? "btn-primary" : "btn-outline"}`}
-              style={{ height: "42px", fontSize: "15px" }}
+              style={{ height: "38px", fontSize: "14px", border: "none", borderRadius: "8px" }}
             >
               📋 {t("viewList")}
             </button>
           </div>
         </div>
 
-        {/* Filters */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", background: "var(--bg-subtle)", padding: "16px", borderRadius: "var(--radius)" }}>
+        {/* Filters Bar */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", background: "var(--bg-subtle)", padding: "16px", borderRadius: "var(--radius)", border: "1px solid var(--border-color)" }}>
           <div>
-            <label className="form-label" style={{ fontSize: "0.95rem" }}>Filter PIN Code (Optional)</label>
+            <label className="form-label" style={{ fontSize: "13.5px" }}>Filter PIN Code (Optional)</label>
             <input
               type="text"
-              placeholder="e.g. 560102 or leave blank for all"
+              placeholder="e.g. 560102 or leave blank"
               value={pincodeFilter}
               onChange={(e) => setPincodeFilter(e.target.value)}
               className="form-input"
-              style={{ height: "42px", fontSize: "15px" }}
+              style={{ height: "40px", fontSize: "14px" }}
             />
           </div>
 
           <div>
-            <label className="form-label" style={{ fontSize: "0.95rem" }}>{t("filterDays")}</label>
+            <label className="form-label" style={{ fontSize: "13.5px" }}>{t("filterDays")}</label>
             <select
               value={days}
               onChange={(e) => setDays(Number(e.target.value))}
               className="form-select"
-              style={{ height: "42px", fontSize: "15px" }}
+              style={{ height: "40px", fontSize: "14px" }}
             >
               <option value={1}>Last 24 Hours</option>
               <option value={7}>Last 7 Days (Standard)</option>
@@ -245,72 +247,86 @@ export const MapPage = () => {
           </div>
 
           <div>
-            <label className="form-label" style={{ fontSize: "0.95rem" }}>Radius (km)</label>
+            <label className="form-label" style={{ fontSize: "13.5px" }}>Radius Filter</label>
             <select
               value={radius}
               onChange={(e) => setRadius(Number(e.target.value))}
               className="form-select"
-              style={{ height: "42px", fontSize: "15px" }}
+              style={{ height: "40px", fontSize: "14px" }}
             >
-              <option value={2}>2 km</option>
-              <option value={5}>5 km</option>
-              <option value={10}>10 km</option>
-              <option value={25}>25 km</option>
-              <option value={100}>All Regions</option>
+              <option value={2}>2 km Local Area</option>
+              <option value={5}>5 km City Ward</option>
+              <option value={10}>10 km Metro Zone</option>
+              <option value={25}>25 km Greater Region</option>
+              <option value={100}>All Regions (Pan-India)</option>
             </select>
           </div>
         </div>
 
-        {/* MAP VIEW (Always kept in DOM with display toggled to preserve Leaflet instance) */}
+        {/* MAP VIEW */}
         <div style={{ display: viewMode === "map" ? "block" : "none" }}>
           <div ref={mapContainerRef} className="map-container" />
-          <div style={{ display: "flex", gap: "20px", marginTop: "12px", fontSize: "0.9rem", color: "var(--text-muted)", flexWrap: "wrap" }}>
-            <span>🔴 <strong>CRIT:</strong> 10+ reports or digital arrest wave</span>
-            <span>🟠 <strong>HIGH:</strong> 5-9 reports</span>
-            <span>🔵 <strong>MED:</strong> &lt; 5 reports</span>
+          <div style={{ display: "flex", gap: "20px", marginTop: "14px", fontSize: "13.5px", color: "var(--text-muted)", flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontWeight: 600 }}>Severity Scale:</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#dc2626", display: "inline-block" }}></span>
+              <strong>CRIT:</strong> 10+ reports or active wave
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#f59e0b", display: "inline-block" }}></span>
+              <strong>HIGH:</strong> 5–9 reports
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#0284c7", display: "inline-block" }}></span>
+              <strong>MED:</strong> &lt; 5 reports
+            </span>
           </div>
         </div>
 
         {/* LIST VIEW */}
         <div style={{ display: viewMode === "list" ? "block" : "none", marginTop: "20px" }}>
           {clusters.length === 0 ? (
-            <p style={{ textAlign: "center", color: "var(--text-muted)", padding: "30px" }}>
+            <div style={{ textAlign: "center", color: "var(--text-muted)", padding: "40px 20px", background: "var(--bg-subtle)", borderRadius: "var(--radius)" }}>
               No scam clusters reported in this window.
-            </p>
+            </div>
           ) : (
-            <div style={{ display: "grid", gap: "16px" }}>
+            <div style={{ display: "grid", gap: "14px" }}>
               {clusters.map((c) => (
                 <div
                   key={c.pincode}
                   style={{
-                    background: "var(--bg-subtle)",
-                    borderLeft: `6px solid ${
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-color)",
+                    borderLeft: `5px solid ${
                       c.severity === "CRIT" ? "#dc2626" : c.severity === "HIGH" ? "#f59e0b" : "#0284c7"
                     }`,
                     padding: "18px 20px",
-                    borderRadius: "8px"
+                    borderRadius: "12px",
+                    boxShadow: "var(--shadow-card)"
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "12px" }}>
                     <div>
-                      <h3 style={{ fontSize: "1.25rem", fontWeight: 800, marginBottom: "4px" }}>
+                      <h3 style={{ fontSize: "1.2rem", fontWeight: 800, marginBottom: "4px", color: "var(--text-main)" }}>
                         {c.locality}, {c.city} ({c.pincode})
                       </h3>
-                      <div style={{ color: "var(--text-muted)", fontSize: "0.95rem" }}>
-                        Top Category: <strong style={{ textTransform: "capitalize", color: "var(--text-main)" }}>{c.top_scam_type.replace(/-/g, " ")}</strong>
+                      <div style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                        Primary Threat: <strong style={{ textTransform: "capitalize", color: "var(--text-main)" }}>{c.top_scam_type.replace(/-/g, " ")}</strong>
                       </div>
                     </div>
 
                     <div style={{ textAlign: "right" }}>
-                      <div style={{ fontSize: "1.6rem", fontWeight: 900 }}>{c.count} Reports</div>
+                      <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--text-main)" }}>{c.count} Reports</div>
                       <span
                         style={{
-                          fontSize: "0.85rem",
+                          fontSize: "12px",
                           fontWeight: 800,
-                          padding: "4px 10px",
-                          borderRadius: "4px",
+                          padding: "3px 10px",
+                          borderRadius: "9999px",
                           background: c.severity === "CRIT" ? "#fee2e2" : c.severity === "HIGH" ? "#fef3c7" : "#e0f2fe",
-                          color: c.severity === "CRIT" ? "#991b1b" : c.severity === "HIGH" ? "#92400e" : "#0369a1"
+                          color: c.severity === "CRIT" ? "#991b1b" : c.severity === "HIGH" ? "#92400e" : "#0369a1",
+                          display: "inline-block",
+                          marginTop: "2px"
                         }}
                       >
                         {c.severity} SEVERITY
@@ -320,8 +336,8 @@ export const MapPage = () => {
 
                   {/* Breakdown by Scam Type in List View */}
                   {c.scam_breakdown && Object.keys(c.scam_breakdown).length > 0 && (
-                    <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: "1px solid rgba(0,0,0,0.08)" }}>
-                      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: "8px" }}>
+                    <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: "1px solid var(--border-color)" }}>
+                      <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--text-muted)", marginBottom: "8px" }}>
                         Breakdown by Scam Category:
                       </div>
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -329,11 +345,11 @@ export const MapPage = () => {
                           <span
                             key={stype}
                             style={{
-                              background: "white",
+                              background: "var(--bg-subtle)",
                               border: "1px solid var(--border-color)",
                               padding: "4px 10px",
-                              borderRadius: "6px",
-                              fontSize: "0.85rem",
+                              borderRadius: "8px",
+                              fontSize: "13px",
                               fontWeight: 600,
                               display: "inline-flex",
                               alignItems: "center",
@@ -341,7 +357,7 @@ export const MapPage = () => {
                             }}
                           >
                             <span style={{ textTransform: "capitalize" }}>{stype.replace(/-/g, " ")}</span>
-                            <strong style={{ background: "var(--bg-subtle)", padding: "1px 6px", borderRadius: "10px", fontSize: "0.8rem" }}>
+                            <strong style={{ background: "white", padding: "1px 6px", borderRadius: "10px", fontSize: "12px", border: "1px solid var(--border-color)" }}>
                               {cnt}
                             </strong>
                           </span>

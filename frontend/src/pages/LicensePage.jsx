@@ -55,7 +55,6 @@ export const LicensePage = () => {
     signature: "1645dacb85030eeb0ee974a52f50f893d6761b615ab422722fe6ca1af066b11e29d1c08fa243ca435321c47d8bb8184d3ab97e655e25de954509ec036f26670d"
   };
 
-  // Presets for the 4-step live judge demonstration
   const loadPreset = (presetType) => {
     if (presetType === "expired") {
       setJsonInput(JSON.stringify(PRESET_EXPIRED_LICENSE, null, 2));
@@ -104,24 +103,24 @@ export const LicensePage = () => {
         {licenseStatus && (
           <div
             style={{
-              padding: "20px",
-              borderRadius: "var(--radius)",
-              border: "2px solid",
+              padding: "20px 24px",
+              borderRadius: "14px",
+              border: "1.5px solid",
               background: licenseStatus.valid ? "#ecfdf5" : "#fef2f2",
-              borderColor: licenseStatus.valid ? "#10b981" : "#ef4444",
+              borderColor: licenseStatus.valid ? "#a7f3d0" : "#fecaca",
               marginBottom: "24px"
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-              <div style={{ fontSize: "1.3rem", fontWeight: 800 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "10px" }}>
+              <div style={{ fontSize: "1.25rem", fontWeight: 800, color: licenseStatus.valid ? "#065f46" : "#991b1b" }}>
                 {licenseStatus.valid ? "🛡️ License Active & Valid" : "⚠️ License Expired / Inactive"}
               </div>
               <span
                 style={{
                   padding: "4px 12px",
-                  borderRadius: "12px",
+                  borderRadius: "9999px",
                   fontWeight: 800,
-                  fontSize: "0.85rem",
+                  fontSize: "12px",
                   background: licenseStatus.valid ? "#d1fae5" : "#fee2e2",
                   color: licenseStatus.valid ? "#065f46" : "#991b1b"
                 }}
@@ -130,11 +129,11 @@ export const LicensePage = () => {
               </span>
             </div>
 
-            <div style={{ fontSize: "1.05rem", lineHeight: "1.6" }}>
+            <div style={{ fontSize: "14.5px", lineHeight: "1.6", color: "var(--text-main)" }}>
               <div><strong>Licensee:</strong> {licenseStatus.licensee || "None"}</div>
               <div><strong>Expiration:</strong> {licenseStatus.expires_at || "N/A"}</div>
               {licenseStatus.reason && (
-                <div style={{ color: "var(--text-muted)", fontSize: "0.9rem", marginTop: "4px" }}>
+                <div style={{ color: "var(--text-muted)", fontSize: "13px", marginTop: "4px" }}>
                   <strong>Diagnostics:</strong> {licenseStatus.reason}
                 </div>
               )}
@@ -143,19 +142,19 @@ export const LicensePage = () => {
         )}
 
         {/* 4-Step Live Demo Box for Judges */}
-        <div style={{ background: "#f8fafc", border: "2px dashed var(--border-color)", padding: "20px", borderRadius: "var(--radius)", marginBottom: "24px" }}>
-          <h2 style={{ fontSize: "1.2rem", fontWeight: 800, marginBottom: "8px" }}>
-            🏆 4-Step Live Judging Demo Quick-Runner
+        <div style={{ background: "var(--bg-subtle)", border: "1.5px dashed var(--border-color)", padding: "20px 24px", borderRadius: "14px", marginBottom: "24px" }}>
+          <h2 style={{ fontSize: "1.15rem", fontWeight: 800, marginBottom: "6px", color: "var(--text-main)" }}>
+            🏆 4-Step Live Demonstration Quick-Runner
           </h2>
-          <p style={{ fontSize: "0.95rem", color: "var(--text-muted)", marginBottom: "14px" }}>
-            Follow the exact 4 evaluation steps from Student Brief Section 5 / Page 4:
+          <p style={{ fontSize: "14px", color: "var(--text-muted)", marginBottom: "14px" }}>
+            Follow the evaluation steps from Student Brief Section 5 / Page 4:
           </p>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
             <button
               onClick={() => executeDemoStep("expire_now")}
               className="btn btn-outline"
-              style={{ color: "#dc2626", borderColor: "#dc2626", height: "46px", fontSize: "15px" }}
+              style={{ color: "#dc2626", borderColor: "#fca5a5", height: "44px", fontSize: "14px" }}
               disabled={loading}
             >
               Step 2 & 3: Force Expire License
@@ -163,7 +162,7 @@ export const LicensePage = () => {
             <button
               onClick={() => executeDemoStep("renew_now")}
               className="btn btn-primary"
-              style={{ height: "46px", fontSize: "15px" }}
+              style={{ height: "44px", fontSize: "14px" }}
               disabled={loading}
             >
               Step 4: Hot-Renew License
@@ -173,7 +172,7 @@ export const LicensePage = () => {
 
         {/* Manual Upload Section */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-          <h2 style={{ fontSize: "1.2rem", fontWeight: 800, margin: 0 }}>
+          <h2 style={{ fontSize: "1.15rem", fontWeight: 800, margin: 0, color: "var(--text-main)" }}>
             Upload / Replace Signed License JSON
           </h2>
           <div style={{ display: "flex", gap: "8px" }}>
@@ -181,7 +180,7 @@ export const LicensePage = () => {
               type="button"
               onClick={() => loadPreset("expired")}
               className="btn btn-outline"
-              style={{ height: "34px", padding: "0 12px", fontSize: "13px", color: "#dc2626", borderColor: "#dc2626" }}
+              style={{ height: "32px", padding: "0 10px", fontSize: "12px", color: "#dc2626", borderColor: "#fca5a5" }}
             >
               Fill Expired JSON
             </button>
@@ -189,7 +188,7 @@ export const LicensePage = () => {
               type="button"
               onClick={() => loadPreset("renewed")}
               className="btn btn-outline"
-              style={{ height: "34px", padding: "0 12px", fontSize: "13px", color: "#16a34a", borderColor: "#16a34a" }}
+              style={{ height: "32px", padding: "0 10px", fontSize: "12px", color: "#16a34a", borderColor: "#86efac" }}
             >
               Fill Valid JSON
             </button>
@@ -200,7 +199,7 @@ export const LicensePage = () => {
             <textarea
               className="form-textarea"
               rows={6}
-              style={{ fontFamily: "monospace", fontSize: "14px" }}
+              style={{ fontFamily: "ui-monospace, monospace", fontSize: "13.5px" }}
               placeholder={`{\n  "licensee": "Demo Bank",\n  "expires_at": "2026-11-15T10:05:00+05:30",\n  "signature": "..."\n}`}
               value={jsonInput}
               onChange={(e) => setJsonInput(e.target.value)}
@@ -211,20 +210,21 @@ export const LicensePage = () => {
           {msg && (
             <div
               style={{
-                padding: "12px",
-                borderRadius: "6px",
+                padding: "12px 16px",
+                borderRadius: "8px",
                 marginBottom: "16px",
                 fontWeight: 600,
-                background: msg.type === "success" ? "#ecfdf5" : "#fee2e2",
+                fontSize: "14px",
+                background: msg.type === "success" ? "#ecfdf5" : "#fef2f2",
                 color: msg.type === "success" ? "#065f46" : "#991b1b",
-                border: `1px solid ${msg.type === "success" ? "#10b981" : "#f87171"}`
+                border: `1px solid ${msg.type === "success" ? "#a7f3d0" : "#fecaca"}`
               }}
             >
               {msg.text}
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={loading}>
+          <button type="submit" className="btn btn-primary" style={{ width: "100%", height: "46px" }} disabled={loading}>
             {loading ? "Verifying Ed25519 Signature..." : "Upload & Apply License"}
           </button>
         </form>

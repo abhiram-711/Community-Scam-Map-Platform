@@ -46,11 +46,18 @@ export const LookupPage = () => {
     performLookup(type, value);
   };
 
+  const setSampleQuery = (sampleType, sampleVal) => {
+    setType(sampleType);
+    setValue(sampleVal);
+    performLookup(sampleType, sampleVal);
+  };
+
   const getVerdictBadge = (res) => {
     if (!res) {
       return {
-        title: "✅ No Scam Reports on Record",
+        title: "No Scam Reports on Record",
         badge: "No Reports",
+        icon: "✅",
         desc: t("noReportsFound"),
         styleClass: "NO_REPORTS"
       };
@@ -61,8 +68,9 @@ export const LookupPage = () => {
 
     if (verdict === "VERIFIED_BUSINESS" || rank === "VERIFIED_BUSINESS") {
       return {
-        title: "🛡️ Official Verified Organization",
+        title: "Official Verified Organization",
         badge: "Verified Business",
+        icon: "🛡️",
         desc: res?.entity_name ? `Belongs to: ${res.entity_name}` : "Listed in official verified public services directory.",
         styleClass: "VERIFIED_BUSINESS"
       };
@@ -70,8 +78,9 @@ export const LookupPage = () => {
 
     if (rank === "MOST_LIKELY_SCAM" || verdict === "KNOWN_SCAM") {
       return {
-        title: "🚨 Most Likely Scam",
+        title: "Most Likely Scam",
         badge: "Most Likely Scam",
+        icon: "🚨",
         desc: "High-confidence scam threat corroborated by multiple independent reports and payment evidence.",
         styleClass: "KNOWN_SCAM"
       };
@@ -79,8 +88,9 @@ export const LookupPage = () => {
 
     if (rank === "LIKELY_SCAM") {
       return {
-        title: "⚠️ Likely Scam",
+        title: "Likely Scam",
         badge: "Likely Scam",
+        icon: "⚠️",
         desc: "Multiple independent community reports describe consistent scam patterns.",
         styleClass: "SUSPICIOUS"
       };
@@ -88,8 +98,9 @@ export const LookupPage = () => {
 
     if (rank === "UNVERIFIED") {
       return {
-        title: "🟡 Unverified",
+        title: "Unverified",
         badge: "Unverified",
+        icon: "🟡",
         desc: "Reported as suspicious, but awaiting further corroborating evidence. Proceed with caution.",
         styleClass: "SUSPICIOUS"
       };
@@ -97,16 +108,18 @@ export const LookupPage = () => {
 
     if (rank === "REJECTED") {
       return {
-        title: "⚠️ Unverified / Rejected",
+        title: "Unverified / Rejected",
         badge: "Unverified",
+        icon: "⚪",
         desc: "Reports for this identifier lacked sufficient evidence or had conflicting details.",
         styleClass: "NO_REPORTS"
       };
     }
 
     return {
-      title: "✅ No Scam Reports on Record",
+      title: "No Scam Reports on Record",
       badge: "No Reports",
+      icon: "✅",
       desc: t("noReportsFound"),
       styleClass: "NO_REPORTS"
     };
@@ -121,7 +134,7 @@ export const LookupPage = () => {
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label">{t("fieldIdentifierType")}</label>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px" }}>
               {[
                 { id: "phone", label: t("typePhone"), icon: "📞" },
                 { id: "upi", label: t("typeUpi"), icon: "💳" },
@@ -133,15 +146,16 @@ export const LookupPage = () => {
                   key={opt.id}
                   onClick={() => setType(opt.id)}
                   className={`btn ${type === opt.id ? "btn-primary" : "btn-outline"}`}
-                  style={{ height: "48px", fontSize: "16px" }}
+                  style={{ height: "46px", fontSize: "15px" }}
                 >
-                  {opt.icon} {opt.label}
+                  <span>{opt.icon}</span>
+                  <span>{opt.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="form-group">
+          <div className="form-group" style={{ marginBottom: "12px" }}>
             <label className="form-label">{t("fieldIdentifierValue")}</label>
             <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
               <input
@@ -149,28 +163,67 @@ export const LookupPage = () => {
                 className="form-input"
                 placeholder={
                   type === "phone"
-                    ? "+91 98765 43210 or 1930"
+                    ? "Enter phone number e.g. +91 98765 43210"
                     : type === "upi"
-                    ? "username@okaxis"
+                    ? "Enter UPI ID e.g. refund@okaxis"
                     : type === "url"
-                    ? "https://sbi-kyc.in/pay"
-                    : "HDFCBK"
+                    ? "Enter website link e.g. sbi-kyc-verify.in"
+                    : "Enter SMS Sender ID e.g. AX-ALERT"
                 }
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                style={{ flex: 1, minWidth: "240px" }}
+                style={{ flex: 1, minWidth: "260px" }}
                 required
               />
-              <button type="submit" className="btn btn-primary" disabled={loading}>
-                {loading ? "Checking..." : `🔍 ${t("btnCheck")}`}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={loading}
+                style={{ padding: "0 28px" }}
+              >
+                {loading ? "Checking Database..." : `🔍 ${t("btnCheck")}`}
               </button>
             </div>
+          </div>
+
+          {/* Quick Click Samples */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13px", color: "var(--text-muted)" }}>
+            <span style={{ fontWeight: 600 }}>Quick samples:</span>
+            <button
+              type="button"
+              onClick={() => setSampleQuery("phone", "9876543210")}
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+            >
+              📞 9876543210
+            </button>
+            <button
+              type="button"
+              onClick={() => setSampleQuery("upi", "refund.care@okaxis")}
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+            >
+              💳 refund.care@okaxis
+            </button>
+            <button
+              type="button"
+              onClick={() => setSampleQuery("url", "sbi-kyc-verify.in")}
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+            >
+              🌐 sbi-kyc-verify.in
+            </button>
+            <button
+              type="button"
+              onClick={() => setSampleQuery("sender_id", "AX-ALERT")}
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+            >
+              💬 AX-ALERT
+            </button>
           </div>
         </form>
 
         {error && (
-          <div style={{ background: "#fee2e2", border: "1.5px solid #f87171", color: "#991b1b", padding: "14px 18px", borderRadius: "8px", marginTop: "16px", fontWeight: 600 }}>
-            ❌ {error}
+          <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", padding: "14px 18px", borderRadius: "10px", marginTop: "18px", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px" }}>
+            <span>❌</span>
+            <span>{error}</span>
           </div>
         )}
       </div>
@@ -179,8 +232,11 @@ export const LookupPage = () => {
         <div className="card">
           {/* Dispute Warning if active */}
           {result.challenged && (
-            <div style={{ background: "#eff6ff", border: "1.5px solid #60a5fa", color: "#1e40af", padding: "12px 16px", borderRadius: "8px", marginBottom: "16px", fontWeight: 700 }}>
-              ⚖️ {t("challengedBadge")}: A legitimate enterprise has contested reports regarding this identifier.
+            <div style={{ background: "#eff6ff", border: "1.5px solid #93c5fd", color: "#1e40af", padding: "12px 18px", borderRadius: "10px", marginBottom: "18px", fontWeight: 700, display: "flex", alignItems: "center", gap: "10px" }}>
+              <span style={{ fontSize: "20px" }}>⚖️</span>
+              <div>
+                <strong>{t("challengedBadge")}:</strong> A legitimate merchant has contested reports regarding this identifier. Under active review.
+              </div>
             </div>
           )}
 
@@ -190,13 +246,16 @@ export const LookupPage = () => {
             return (
               <div className={`verdict-box ${verdictInfo.styleClass}`}>
                 <div className="verdict-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                  <span>{verdictInfo.title}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <span style={{ fontSize: "1.8rem" }}>{verdictInfo.icon}</span>
+                    <span>{verdictInfo.title}</span>
+                  </div>
                   <span style={{ 
-                    fontSize: "0.9rem", 
+                    fontSize: "0.85rem", 
                     padding: "4px 12px", 
-                    borderRadius: "16px", 
-                    background: "rgba(0,0,0,0.08)", 
-                    border: "1.5px solid currentColor",
+                    borderRadius: "9999px", 
+                    background: "rgba(0,0,0,0.06)", 
+                    border: "1px solid currentColor",
                     fontWeight: 800,
                     textTransform: "uppercase",
                     letterSpacing: "0.5px"
@@ -209,56 +268,72 @@ export const LookupPage = () => {
                   {result.display_value}
                 </div>
 
-                <p style={{ fontSize: "1.1rem", marginBottom: "12px" }}>
+                <p style={{ fontSize: "1.05rem", lineHeight: "1.6", marginBottom: "12px" }}>
                   {verdictInfo.desc}
                 </p>
 
                 {result.safety_advice && (
-                  <div style={{ background: "rgba(255,255,255,0.7)", padding: "12px", borderRadius: "8px", fontWeight: 700, marginTop: "8px" }}>
-                    🛡️ Next step recommendation: {result.safety_advice}
+                  <div style={{ background: "rgba(255,255,255,0.8)", border: "1px solid rgba(0,0,0,0.08)", padding: "12px 16px", borderRadius: "8px", fontWeight: 600, marginTop: "10px", color: "var(--text-main)" }}>
+                    🛡️ <strong>Recommended Action:</strong> {result.safety_advice}
                   </div>
                 )}
               </div>
             );
           })()}
 
-          {/* Report Statistics */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px", margin: "20px 0" }}>
-            <div style={{ background: "var(--bg-subtle)", padding: "14px", borderRadius: "8px" }}>
-              <div style={{ fontSize: "0.9rem", color: "var(--text-muted)", fontWeight: 600 }}>{t("recentReports")}</div>
-              <div style={{ fontSize: "1.6rem", fontWeight: 800 }}>{result.report_count}</div>
+          {/* Report Statistics Grid */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "14px", margin: "20px 0" }}>
+            <div style={{ background: "var(--bg-subtle)", padding: "16px", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
+              <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontWeight: 600 }}>{t("recentReports")}</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "var(--text-main)", marginTop: "2px" }}>{result.report_count}</div>
             </div>
 
-            <div style={{ background: "var(--bg-subtle)", padding: "14px", borderRadius: "8px" }}>
-              <div style={{ fontSize: "0.9rem", color: "var(--text-muted)", fontWeight: 600 }}>{t("distinctReporters")}</div>
-              <div style={{ fontSize: "1.6rem", fontWeight: 800 }}>{result.distinct_reporters}</div>
+            <div style={{ background: "var(--bg-subtle)", padding: "16px", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
+              <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontWeight: 600 }}>{t("distinctReporters")}</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "var(--text-main)", marginTop: "2px" }}>{result.distinct_reporters}</div>
             </div>
 
             {result.scam_type && result.scam_type !== "none" && (
-              <div style={{ background: "var(--bg-subtle)", padding: "14px", borderRadius: "8px" }}>
-                <div style={{ fontSize: "0.9rem", color: "var(--text-muted)", fontWeight: 600 }}>Primary Category</div>
-                <div style={{ fontSize: "1.2rem", fontWeight: 800, textTransform: "capitalize" }}>
+              <div style={{ background: "var(--bg-subtle)", padding: "16px", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
+                <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontWeight: 600 }}>Primary Category</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text-main)", textTransform: "capitalize", marginTop: "4px" }}>
                   {result.scam_type.replace(/-/g, " ")}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Evidence List (Anonymous - No personal identities/IPs) */}
+          {/* Evidence List (Anonymous - Privacy Preserved) */}
           {result.evidence && result.evidence.length > 0 && (
             <div style={{ marginTop: "24px" }}>
-              <h3 style={{ fontSize: "1.2rem", fontWeight: 800, marginBottom: "12px" }}>
+              <h3 style={{ fontSize: "1.15rem", fontWeight: 800, marginBottom: "12px", color: "var(--text-main)" }}>
                 {t("evidenceTitle")} ({result.evidence.length})
               </h3>
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {result.evidence.map((ev, idx) => (
-                  <div key={idx} style={{ padding: "12px 16px", background: "var(--bg-subtle)", borderRadius: "8px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", fontSize: "0.95rem" }}>
-                    <span>
-                      <strong>{ev.channel}</strong> • {ev.scam_type.replace(/-/g, " ")}
-                    </span>
-                    <span style={{ color: "var(--text-muted)" }}>
+                  <div
+                    key={idx}
+                    style={{
+                      padding: "12px 16px",
+                      background: "var(--bg-subtle)",
+                      border: "1px solid var(--border-color)",
+                      borderRadius: "8px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "8px",
+                      fontSize: "0.95rem"
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span style={{ fontWeight: 700, color: "var(--brand-primary)" }}>{ev.channel}</span>
+                      <span style={{ color: "var(--text-subtle)" }}>•</span>
+                      <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{ev.scam_type.replace(/-/g, " ")}</span>
+                    </div>
+                    <div style={{ color: "var(--text-muted)", fontSize: "0.85rem", fontWeight: 500 }}>
                       PIN {ev.pincode} • {new Date(ev.occurred_at).toLocaleDateString()}
-                    </span>
+                    </div>
                   </div>
                 ))}
               </div>
