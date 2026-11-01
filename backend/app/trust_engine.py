@@ -110,6 +110,54 @@ class TrustEngine:
             if claimed_amount > 10000000: # Exceeds reasonable retail limits without enterprise context
                 mismatches.append("Excessive amount mismatch")
 
+        # Payment receipt amount cross-check (Per User Specification)
+        extracted_amount = None
+        payment_amount_match = "INCONCLUSIVE"
+        if has_payment:
+            pay_data = str(payment_screenshot or '')
+            extracted_pay_text = [pay_data[:1000]]
+            if "base64," in pay_data:
+                try:
+                    raw_b64 = pay_data.split("base64,")[1]
+                    decoded_chunk = base64.b64decode(raw_b64[:20000], validate=False)
+                    ascii_chunks = re.findall(b"[0-9.,INRrsRs\x80-\xFF]{3,30}", decoded_chunk)
+                    for c in ascii_chunks[:30]:
+                        try:
+                            extracted_pay_text.append(c.decode('ascii', errors='ignore'))
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+
+            combined_pay = " ".join(extracted_pay_text)
+            explicit_match = re.search(r"(?:amount|amt|inr|rs|rs\.|₹)[_:\s=]*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)", combined_pay, re.IGNORECASE)
+            if explicit_match:
+                try:
+                    extracted_amount = float(explicit_match.group(1).replace(",", ""))
+                except ValueError:
+                    pass
+
+            if extracted_amount is None:
+                fn_match = re.search(r"(?:receipt|payment|txn|pay|amt)[_-]*([0-9]+(?:\.[0-9]{1,2})?)", combined_pay, re.IGNORECASE)
+                if fn_match:
+                    try:
+                        extracted_amount = float(fn_match.group(1))
+                    except ValueError:
+                        pass
+
+            if not extracted_utr:
+                utr_match_pay = re.search(r"(?:utr|ref|rrn)[_:\s=]*([0-9]{12})", combined_pay, re.IGNORECASE)
+                if not utr_match_pay:
+                    utr_match_pay = re.search(r"\b([0-9]{12})\b", combined_pay)
+                if utr_match_pay:
+                    extracted_utr = utr_match_pay.group(1)
+
+            if extracted_amount is not None and claimed_amount > 0:
+                if abs(extracted_amount - claimed_amount) < 1.0:
+                    payment_amount_match = "MATCH"
+                else:
+                    payment_amount_match = "MISMATCH"
+
         # Call log phone number cross-check (Per Problem Statement / User Requirement)
         call_log_match = "INCONCLUSIVE"
         call_log_extracted_phone = None
@@ -180,7 +228,9 @@ class TrustEngine:
             "extracted_utr": extracted_utr,
             "mismatches": mismatches,
             "call_log_match": call_log_match,
-            "call_log_extracted_phone": call_log_extracted_phone
+            "call_log_extracted_phone": call_log_extracted_phone,
+            "payment_amount_match": payment_amount_match,
+            "extracted_amount": extracted_amount
         }
 
     def evaluate_incoming_report(
@@ -238,19 +288,28 @@ class TrustEngine:
             score -= 1.0
             breakdown.append("-1.0: Call log screenshot phone number mismatch (image shows a different number)")
 
+        # Payment receipt amount cross-check (Per User Specification)
+        if ocr_res.get("payment_amount_match") == "MATCH":
+            score += 1.0
+            breakdown.append(f"+1.0: Payment screenshot amount (₹{ocr_res.get('extracted_amount'):,.2f}) matches entered amount")
+        elif ocr_res.get("payment_amount_match") == "MISMATCH":
+            score -= 1.0
+            breakdown.append(f"-1.0: Payment screenshot amount mismatch (image shows ₹{ocr_res.get('extracted_amount'):,.2f}, entered ₹{amount_lost_inr:,.2f})")
+
+        # UTR Validation and Reused UTR Detection across ALL categories
         if extracted_utr and re.match(r"^[0-9]{12}$", extracted_utr):
-            # Check if UTR is unique across reports for DIFFERENT targets (prevent reused fake UTR)
-            other_utr_report = db.query(Report).filter(
-                Report.extracted_utr == extracted_utr,
-                Report.normalized_value != normalized_value
+            # Check if this exact 12-digit UTR was already recorded in database
+            prior_utr_report = db.query(Report).filter(
+                Report.extracted_utr == extracted_utr
             ).first()
 
-            if other_utr_report:
+            if prior_utr_report and (prior_utr_report.reporter_id != reporter_id or prior_utr_report.normalized_value != normalized_value):
+                # Stolen / reused receipt by another person or across cases
                 score -= 3.0
-                breakdown.append("-3.0: Reused UTR across different targets (fraudulent submission)")
+                breakdown.append(f"-3.0: Reused UTR ({extracted_utr}) already registered in earlier report {prior_utr_report.report_id} (duplicate receipt reuse detected)")
             else:
                 score += 2.0
-                breakdown.append("+2.0: Valid unique 12-digit UTR confirmed")
+                breakdown.append("+2.0: Valid unique 12-digit UTR confirmed and recorded")
         elif extracted_utr and not re.match(r"^[0-9]{12}$", extracted_utr):
             score -= 2.5
             breakdown.append("-2.5: Invalid UTR format")
@@ -360,6 +419,8 @@ class TrustEngine:
             "extracted_utr": extracted_utr,
             "call_log_match": ocr_res.get("call_log_match"),
             "call_log_extracted_phone": ocr_res.get("call_log_extracted_phone"),
+            "payment_amount_match": ocr_res.get("payment_amount_match"),
+            "extracted_amount": ocr_res.get("extracted_amount"),
             "score_breakdown": breakdown
         }
 

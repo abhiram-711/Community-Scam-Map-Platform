@@ -156,22 +156,35 @@ export const LookupPage = () => {
           </div>
 
           <div className="form-group" style={{ marginBottom: "12px" }}>
-            <label className="form-label">{t("fieldIdentifierValue")}</label>
+            <label className="form-label">
+              {type === "phone"
+                ? (t("fieldPhoneOnly") || "Enter Phone Number Only")
+                : type === "upi"
+                ? (t("fieldUpiOnly") || "Enter UPI ID Only")
+                : type === "url"
+                ? (t("fieldUrlOnly") || "Enter Website Link Only")
+                : (t("fieldSenderIdOnly") || "Enter SMS Sender ID Only")}
+            </label>
             <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
               <input
                 type="text"
                 className="form-input"
                 placeholder={
                   type === "phone"
-                    ? "Enter phone number e.g. +91 98765 43210"
+                    ? "Enter phone number only (e.g. 9876543210 or +91 98765 43210)"
                     : type === "upi"
-                    ? "Enter UPI ID e.g. refund@okaxis"
+                    ? "Enter UPI ID only where money can be sent (e.g. scammer@okaxis or 9876543210@paytm)"
                     : type === "url"
-                    ? "Enter website link e.g. sbi-kyc-verify.in"
-                    : "Enter SMS Sender ID e.g. AX-ALERT"
+                    ? "Enter website link (e.g. http://www.sbi-kyc.in/pay?utm=sms or sbi-kyc.in/pay)"
+                    : "Enter 6-letter SMS sender ID (e.g. HDFCBK or AD-HDFCBK)"
                 }
                 value={value}
-                onChange={(e) => setValue(e.target.value)}
+                onChange={(e) => {
+                  let val = e.target.value;
+                  if (type === "upi") val = val.replace(/\s+/g, "");
+                  else if (type === "sender_id") val = val.toUpperCase().replace(/[^A-Z0-9\-]/g, "").slice(0, 10);
+                  setValue(val);
+                }}
                 style={{ flex: 1, minWidth: "260px" }}
                 required
               />

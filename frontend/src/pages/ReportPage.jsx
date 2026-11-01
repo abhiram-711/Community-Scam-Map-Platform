@@ -19,6 +19,8 @@ export const ReportPage = () => {
   // Dual Image Evidence States
   const [paymentImage, setPaymentImage] = useState(null);
   const [paymentPreview, setPaymentPreview] = useState(null);
+  const [paymentFileName, setPaymentFileName] = useState("");
+  const [paymentAmountStatus, setPaymentAmountStatus] = useState(null); // { match: boolean | null, detected: number | null, utr: string | null } | null
   const [commImage, setCommImage] = useState(null);
   const [commPreview, setCommPreview] = useState(null);
   const [commPhoneStatus, setCommPhoneStatus] = useState(null); // { match: boolean, detected: string } | null
@@ -52,7 +54,7 @@ export const ReportPage = () => {
     "Something else"
   ];
 
-  // Helper validation matching Problem Statement rules
+  // Helper validation & normalization matching exact Problem Statement rules
   const validatePhoneInput = (val) => {
     if (!val || typeof val !== "string") return false;
     const digits = val.replace(/\D/g, "");
@@ -68,6 +70,71 @@ export const ReportPage = () => {
     if (clean.length === 10 && "6789".includes(clean[0])) return true;
     if (clean.length === 10) return true; // Landline with STD code
     return false;
+  };
+
+  const normalizePhoneInput = (val) => {
+    if (!validatePhoneInput(val)) return null;
+    const digits = val.replace(/\D/g, "");
+    if (["1930", "1909", "112", "100"].includes(digits)) return digits;
+    if (digits.startsWith("1800") || digits.startsWith("1860")) return digits;
+    let clean = digits;
+    if (val.trim().startsWith("+91")) clean = clean.slice(2);
+    else if (clean.startsWith("91") && (clean.length === 12 || clean.length === 13)) clean = clean.slice(2);
+    else if (clean.startsWith("0") && (clean.length === 11 || clean.length === 12)) clean = clean.slice(1);
+    return `+91${clean}`;
+  };
+
+  const normalizeUpiInput = (val) => {
+    if (!val || typeof val !== "string") return null;
+    const clean = val.trim().toLowerCase().replace(/\s+/g, "");
+    // UPI VPA pattern: handle@provider (e.g. name@okaxis, 9876543210@paytm)
+    const upiPattern = /^[a-z0-9.\-_]{2,}@[a-z0-9.\-_]{2,}$/;
+    if (!upiPattern.test(clean)) return null;
+    return clean;
+  };
+
+  const normalizeUrlInput = (raw) => {
+    if (!raw || typeof raw !== "string") return null;
+    let val = raw.trim();
+    if (!val) return null;
+    if (!/^https?:\/\//i.test(val)) {
+      val = "https://" + val;
+    }
+    try {
+      const urlObj = new URL(val);
+      let hostname = (urlObj.hostname || "").toLowerCase();
+      if (!hostname || !hostname.includes(".")) return null;
+      if (hostname.startsWith("www.")) {
+        hostname = hostname.slice(4);
+      }
+      if (hostname.length < 4 || hostname.endsWith(".")) return null;
+      let pathname = urlObj.pathname || "";
+      if (pathname.endsWith("/") && pathname.length > 1) {
+        pathname = pathname.replace(/\/+$/, "");
+      } else if (pathname === "/") {
+        pathname = "";
+      }
+      const portPart = (urlObj.port && urlObj.port !== "80" && urlObj.port !== "443") ? `:${urlObj.port}` : "";
+      return `https://${hostname}${portPart}${pathname}`;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  const normalizeSenderIdInput = (raw) => {
+    if (!raw || typeof raw !== "string") return null;
+    let val = raw.trim().toUpperCase();
+    if (!val) return null;
+    let code = val;
+    if (code.includes("-")) {
+      const parts = code.split("-");
+      code = parts[parts.length - 1];
+    } else if (code.length === 8 && /^[A-Z0-9]+$/.test(code)) {
+      code = code.slice(2);
+    }
+    code = code.replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 6) return null;
+    return code;
   };
 
   // Location Permission & Fixed PIN Code Resolution
@@ -148,6 +215,32 @@ export const ReportPage = () => {
     requestLocation();
   }, []);
 
+  const checkPaymentFileForDetails = (fileName, currentAmount) => {
+    if (!fileName) {
+      setPaymentAmountStatus(null);
+      return;
+    }
+    const amtMatch = fileName.match(/(?:receipt|payment|txn|pay|amt|inr|rs)[_-]*([0-9]+(?:\.[0-9]{1,2})?)/i) ||
+                     fileName.match(/([0-9]{2,7})(?:\.[a-zA-Z]{3,4})?$/);
+    const utrMatch = fileName.match(/\b([0-9]{12})\b/);
+
+    const detectedAmt = amtMatch ? parseFloat(amtMatch[1]) : null;
+    const detectedUtr = utrMatch ? utrMatch[1] : null;
+
+    const entered = parseFloat(currentAmount);
+    if (detectedAmt !== null && !isNaN(entered) && entered > 0) {
+      if (Math.abs(detectedAmt - entered) < 1.0) {
+        setPaymentAmountStatus({ match: true, detected: detectedAmt, utr: detectedUtr });
+      } else {
+        setPaymentAmountStatus({ match: false, detected: detectedAmt, utr: detectedUtr });
+      }
+    } else if (detectedAmt !== null || detectedUtr !== null) {
+      setPaymentAmountStatus({ match: null, detected: detectedAmt, utr: detectedUtr });
+    } else {
+      setPaymentAmountStatus(null);
+    }
+  };
+
   const checkCommFileForPhone = (fileName, targetPhone) => {
     if (!fileName || !targetPhone || identifierType !== "phone") {
       setCommPhoneStatus(null);
@@ -180,8 +273,13 @@ export const ReportPage = () => {
     reader.onload = (event) => {
       const dataUrl = event.target.result;
       if (type === "payment") {
-        setPaymentImage(dataUrl);
+        setPaymentFileName(file.name);
+        const formattedDataUrl = dataUrl.startsWith("data:")
+          ? dataUrl.replace("data:", `data:filename=${encodeURIComponent(file.name)};`)
+          : dataUrl;
+        setPaymentImage(formattedDataUrl);
         setPaymentPreview(dataUrl);
+        checkPaymentFileForDetails(file.name, amountLost);
       } else {
         const formattedDataUrl = dataUrl.startsWith("data:")
           ? dataUrl.replace("data:", `data:filename=${encodeURIComponent(file.name)};`)
@@ -198,11 +296,26 @@ export const ReportPage = () => {
     if (type === "payment") {
       setPaymentImage(null);
       setPaymentPreview(null);
+      setPaymentFileName("");
+      setPaymentAmountStatus(null);
     } else {
       setCommImage(null);
       setCommPreview(null);
       setCommPhoneStatus(null);
     }
+  };
+
+  const handleIdentifierChange = (e) => {
+    let val = e.target.value;
+    if (identifierType === "upi") {
+      val = val.replace(/\s+/g, "");
+    } else if (identifierType === "sender_id") {
+      val = val.toUpperCase().replace(/[^A-Z0-9\-]/g, "").slice(0, 10);
+    } else if (identifierType === "phone") {
+      val = val.replace(/[^0-9+\-\s()]/g, "");
+    }
+    setIdentifierValue(val);
+    setError(null);
   };
 
   const handleSubmit = async (e) => {
@@ -211,11 +324,32 @@ export const ReportPage = () => {
     setError(null);
     setSuccess(null);
 
-    // Enforce Problem Statement phone validation conditions
+    // Enforce Section-Wise Acceptance Conditions
     if (identifierType === "phone") {
       if (!validatePhoneInput(identifierValue.trim())) {
         setLoading(false);
         setError("Invalid phone number. As per problem statement rules, enter a valid 10-digit Indian mobile (+91), STD landline, toll-free (1800/1860), or helpline (1930). Junk like '12345' is not accepted.");
+        return;
+      }
+    } else if (identifierType === "upi") {
+      const validUpi = normalizeUpiInput(identifierValue.trim());
+      if (!validUpi) {
+        setLoading(false);
+        setError("Invalid UPI ID. Only valid UPI IDs where money can be sent (e.g. scammer@okaxis, 9876543210@paytm) are allowed. Ordinary text, words, or spaces are not permitted.");
+        return;
+      }
+    } else if (identifierType === "url") {
+      const validUrl = normalizeUrlInput(identifierValue.trim());
+      if (!validUrl) {
+        setLoading(false);
+        setError("Invalid website link. Enter a valid web link URL (e.g. http://www.sbi-kyc.in/pay?utm=sms or sbi-kyc.in/pay). Canonical https:// is enforced, www. and ? parameters are removed.");
+        return;
+      }
+    } else if (identifierType === "sender_id") {
+      const validSender = normalizeSenderIdInput(identifierValue.trim());
+      if (!validSender) {
+        setLoading(false);
+        setError("Invalid SMS sender ID. Must resolve to an exact 6-character code (e.g. HDFCBK or AD-HDFCBK) without the 2-letter carrier prefix.");
         return;
       }
     }
@@ -258,6 +392,11 @@ export const ReportPage = () => {
       setLoading(false);
     }
   };
+
+  const normalizedPhone = normalizePhoneInput(identifierValue);
+  const normalizedUpi = normalizeUpiInput(identifierValue);
+  const normalizedUrl = normalizeUrlInput(identifierValue);
+  const normalizedSenderId = normalizeSenderIdInput(identifierValue);
 
   return (
     <div className="container" style={{ maxWidth: "1280px" }}>
@@ -321,7 +460,13 @@ export const ReportPage = () => {
             <div className="form-group">
               <label className="form-label">
                 <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>2.</span>
-                {identifierType === "phone" ? (t("fieldPhoneOnly") || "Enter Phone Number Only") : t("fieldIdentifierValue")}
+                {identifierType === "phone"
+                  ? (t("fieldPhoneOnly") || "Enter Phone Number Only")
+                  : identifierType === "upi"
+                  ? (t("fieldUpiOnly") || "Enter UPI ID Only")
+                  : identifierType === "url"
+                  ? (t("fieldUrlOnly") || "Enter Website Link Only")
+                  : (t("fieldSenderIdOnly") || "Enter SMS Sender ID Only")}
               </label>
               <input
                 type="text"
@@ -330,15 +475,196 @@ export const ReportPage = () => {
                   identifierType === "phone"
                     ? (t("phonePlaceholder") || "Enter phone number only (e.g. 9876543210 or +91 98765 43210)")
                     : identifierType === "upi"
-                    ? "name@okaxis"
+                    ? (t("upiPlaceholder") || "Enter UPI ID only where money can be sent (e.g. scammer@okaxis or 9876543210@paytm)")
                     : identifierType === "url"
-                    ? "https://..."
-                    : "HDFCBK"
+                    ? (t("urlPlaceholder") || "Enter website link (e.g. http://www.sbi-kyc.in/pay?utm=sms or sbi-kyc.in/pay)")
+                    : (t("senderIdPlaceholder") || "Enter 6-letter SMS sender ID (e.g. HDFCBK or AD-HDFCBK)")
                 }
                 value={identifierValue}
-                onChange={(e) => setIdentifierValue(e.target.value)}
+                onChange={handleIdentifierChange}
                 required
               />
+
+              {/* Section-Wise Problem Statement Acceptance Rules & Live Validation Box */}
+              {identifierType === "phone" && (
+                <div
+                  style={{
+                    marginTop: "10px",
+                    padding: "12px 16px",
+                    background: "#f8fafc",
+                    borderRadius: "10px",
+                    border: "1px solid var(--border-color)",
+                    fontSize: "13px"
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span>📞</span>
+                    <span>{t("phoneRulesTitle") || "Phone Number Acceptance Conditions:"}</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: "18px", color: "var(--text-muted)", lineHeight: 1.6 }}>
+                    <li><strong>10-Digit Indian Mobile:</strong> +91 98765 43210, 09876543210, or 9876543210 (starts with 6, 7, 8, or 9; all normalized to +919876543210).</li>
+                    <li><strong>Landline with STD:</strong> e.g. 080-25530190 or +91 80 4100 2233.</li>
+                    <li><strong>Toll-Free Numbers:</strong> Starting with 1800 or 1860 (e.g. 1800 1600, 1860 419 5555).</li>
+                    <li><strong>Official Helplines:</strong> 1930 (Cybercrime), 1909 (TRAI DND), 112, 100.</li>
+                    <li><strong>Junk Rejected:</strong> Incomplete inputs like &quot;12345&quot; or plain text are rejected.</li>
+                  </ul>
+
+                  {identifierValue.trim() && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: normalizedPhone ? "#f0fdf4" : "#fef2f2",
+                        border: `1px solid ${normalizedPhone ? "#bbf7d0" : "#fecaca"}`,
+                        color: normalizedPhone ? "#166534" : "#991b1b"
+                      }}
+                    >
+                      {normalizedPhone ? (
+                        <span>✓ Valid Phone Number: Normalized to <code>{normalizedPhone}</code></span>
+                      ) : (
+                        <span>⚠️ Invalid Phone Number: Incomplete or invalid number. Please enter a 10-digit mobile, landline, toll-free, or helpline.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {identifierType === "upi" && (
+                <div
+                  style={{
+                    marginTop: "10px",
+                    padding: "12px 16px",
+                    background: "#f8fafc",
+                    borderRadius: "10px",
+                    border: "1px solid var(--border-color)",
+                    fontSize: "13px"
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span>💳</span>
+                    <span>UPI ID Acceptance Conditions:</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: "18px", color: "var(--text-muted)", lineHeight: 1.6 }}>
+                    <li><strong>Only UPI IDs Accepted:</strong> Enter virtual payment addresses (e.g. <code>scammer@okaxis</code>, <code>9876543210@paytm</code>, <code>refund.pay@upi</code>) where money can be transferred.</li>
+                    <li><strong>No Other Text Allowed:</strong> Plain words, ordinary names, or text without a valid bank/provider handle (<code>@...</code>) are strictly rejected.</li>
+                    <li><strong>Automatic Normalization:</strong> Converted to lowercase, all spaces removed (e.g. <code>Ravi12@OKAXIS</code> → <code>ravi12@okaxis</code>).</li>
+                  </ul>
+
+                  {identifierValue.trim() && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: normalizedUpi ? "#f0fdf4" : "#fef2f2",
+                        border: `1px solid ${normalizedUpi ? "#bbf7d0" : "#fecaca"}`,
+                        color: normalizedUpi ? "#166534" : "#991b1b"
+                      }}
+                    >
+                      {normalizedUpi ? (
+                        <span>✓ Valid UPI ID: Money can be sent to this ID. Normalized to: <code>{normalizedUpi}</code></span>
+                      ) : (
+                        <span>⚠️ Invalid UPI ID: Only valid UPI IDs where money can be sent are allowed (e.g. username@bank). Ordinary text or spaces are not permitted.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {identifierType === "url" && (
+                <div
+                  style={{
+                    marginTop: "10px",
+                    padding: "12px 16px",
+                    background: "#f8fafc",
+                    borderRadius: "10px",
+                    border: "1px solid var(--border-color)",
+                    fontSize: "13px"
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span>🌐</span>
+                    <span>Website Link (URL) Acceptance Conditions:</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: "18px", color: "var(--text-muted)", lineHeight: 1.6 }}>
+                    <li><strong>Canonical HTTPS:</strong> Enforces secure <code>https://</code> scheme.</li>
+                    <li><strong>No www.:</strong> Automatically removes <code>www.</code> prefix from the domain.</li>
+                    <li><strong>Nothing after ?:</strong> Strips tracking query parameters (<code>?utm=sms</code>, <code>?ref=...</code>) and hashes.</li>
+                    <li><strong>No / at the end:</strong> Strips trailing slashes from the URL path.</li>
+                    <li><strong>Example:</strong> <code>http://www.sbi-kyc.in/pay?utm=sms</code> becomes <code>https://sbi-kyc.in/pay</code></li>
+                  </ul>
+
+                  {identifierValue.trim() && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: normalizedUrl ? "#f0fdf4" : "#fef2f2",
+                        border: `1px solid ${normalizedUrl ? "#bbf7d0" : "#fecaca"}`,
+                        color: normalizedUrl ? "#166534" : "#991b1b"
+                      }}
+                    >
+                      {normalizedUrl ? (
+                        <span>✓ Valid Website Link: Normalized to <code>{normalizedUrl}</code> (canonical https://, no www., nothing after ?, no / at end)</span>
+                      ) : (
+                        <span>⚠️ Invalid Website Link: Enter a valid website link URL (e.g. sbi-kyc.in/pay or http://www.sbi-kyc.in/pay?utm=sms). Non-URL text is not allowed.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {identifierType === "sender_id" && (
+                <div
+                  style={{
+                    marginTop: "10px",
+                    padding: "12px 16px",
+                    background: "#f8fafc",
+                    borderRadius: "10px",
+                    border: "1px solid var(--border-color)",
+                    fontSize: "13px"
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span>💬</span>
+                    <span>SMS Sender ID Acceptance Conditions:</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: "18px", color: "var(--text-muted)", lineHeight: 1.6 }}>
+                    <li><strong>6-Letter Sender Code:</strong> Exactly the 6-character code, without the 2-letter prefix the phone adds.</li>
+                    <li><strong>Prefix Normalization:</strong> <code>HDFCBK</code>, <code>AD-HDFCBK</code>, and <code>VM-HDFCBK</code> are all normalized to <code>HDFCBK</code>.</li>
+                    <li><strong>Standard Format:</strong> Exactly 6 alphanumeric characters, automatically uppercased.</li>
+                  </ul>
+
+                  {identifierValue.trim() && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: normalizedSenderId ? "#f0fdf4" : "#fef2f2",
+                        border: `1px solid ${normalizedSenderId ? "#bbf7d0" : "#fecaca"}`,
+                        color: normalizedSenderId ? "#166534" : "#991b1b"
+                      }}
+                    >
+                      {normalizedSenderId ? (
+                        <span>✓ Valid SMS Sender ID: 6-letter code normalized to <code>{normalizedSenderId}</code> (carrier prefix stripped)</span>
+                      ) : (
+                        <span>⚠️ Invalid SMS Sender ID: Must resolve to an exact 6-character code (e.g. HDFCBK or AD-HDFCBK).</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Step 3: Scam Category */}
@@ -515,7 +841,13 @@ export const ReportPage = () => {
                 className="form-input"
                 placeholder="e.g. 25000 (Leave empty or 0 if no money was lost)"
                 value={amountLost}
-                onChange={(e) => setAmountLost(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAmountLost(val);
+                  if (paymentFileName) {
+                    checkPaymentFileForDetails(paymentFileName, val);
+                  }
+                }}
               />
             </div>
 
@@ -525,7 +857,7 @@ export const ReportPage = () => {
                 📸 Attach Screenshots for Evidence Verification (Optional)
               </div>
               <p style={{ fontSize: "13.5px", color: "var(--text-muted)", marginBottom: "16px" }}>
-                Screenshots provide strong corroboration. The trust engine automatically detects and verifies 12-digit UPI UTR numbers from payment receipts via OCR.
+                Screenshots provide strong corroboration across all reporting sections. The trust engine automatically cross-checks payment amounts (+1.0 for match, -1.0 for mismatch), verifies 12-digit UPI UTR numbers (+2.0 if valid), and penalizes duplicate receipt reuse (-3.0) to prevent false or recycled complaints.
               </p>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
@@ -535,7 +867,7 @@ export const ReportPage = () => {
                     💳 1. Payment / UPI Receipt Proof
                   </label>
                   <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
-                    Screenshot from GPay, PhonePe, Paytm, or Netbanking showing transfer details.
+                    Screenshot from GPay, PhonePe, Paytm, or Netbanking. Amount in image is verified against entered amount (+1.0 bonus if matched, -1.0 penalty if mismatched). 12-digit UTR is stored to prevent stolen receipt reuse.
                   </p>
                   
                   {paymentPreview ? (
@@ -561,6 +893,46 @@ export const ReportPage = () => {
                       className="form-input"
                       style={{ padding: "8px 12px", fontSize: "13px" }}
                     />
+                  )}
+
+                  {paymentAmountStatus && paymentAmountStatus.detected !== null && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: paymentAmountStatus.match === true ? "#f0fdf4" : (paymentAmountStatus.match === false ? "#fef2f2" : "#f8fafc"),
+                        border: `1px solid ${paymentAmountStatus.match === true ? "#bbf7d0" : (paymentAmountStatus.match === false ? "#fecaca" : "#e2e8f0")}`,
+                        color: paymentAmountStatus.match === true ? "#166534" : (paymentAmountStatus.match === false ? "#991b1b" : "#475569")
+                      }}
+                    >
+                      {paymentAmountStatus.match === true ? (
+                        <span>✓ Amount Matched: Receipt amount (₹{paymentAmountStatus.detected.toLocaleString("en-IN")}) matches entered amount (+1.0 Trust Score bonus will be applied)</span>
+                      ) : paymentAmountStatus.match === false ? (
+                        <span>⚠️ Amount Mismatch: Receipt shows ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}, but entered amount is ₹{parseFloat(amountLost || 0).toLocaleString("en-IN")} (-1.0 Trust Score penalty will be applied)</span>
+                      ) : (
+                        <span>ℹ️ Receipt detected: ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {paymentAmountStatus?.utr && (
+                    <div
+                      style={{
+                        marginTop: "6px",
+                        padding: "6px 10px",
+                        borderRadius: "6px",
+                        fontSize: "11.5px",
+                        fontWeight: 600,
+                        background: "#eff6ff",
+                        border: "1px solid #bfdbfe",
+                        color: "#1d4ed8"
+                      }}
+                    >
+                      🛡️ Extracted UTR: {paymentAmountStatus.utr} (Permanently recorded to prevent duplicate/stolen receipt reuse across all reports)
+                    </div>
                   )}
                 </div>
 
