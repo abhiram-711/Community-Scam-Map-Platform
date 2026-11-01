@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.models import Report, IdentifierSummary, Challenge, ModerationAudit
+from backend.app.trust_engine import TrustEngine
 
 router = APIRouter(tags=["Admin & Moderation"])
 
@@ -56,7 +57,41 @@ def list_moderator_reports(
     reports = query.order_by(Report.created_at.desc()).offset(offset).limit(limit).all()
 
     items = []
+    engine = TrustEngine()
     for r in reports:
+        # Forensic extraction on screenshots
+        ocr_info = engine.analyze_screenshots_and_ocr(
+            r.payment_screenshot,
+            r.communication_screenshot,
+            float(r.amount_lost_inr or 0.0),
+            r.normalized_value,
+            r.note,
+            r.identifier_type
+        )
+
+        # Parse stored breakdown items or generate from trust evaluation
+        breakdown_items = [b.strip() for b in (r.trust_details or "").split(" | ") if b.strip()]
+        if not breakdown_items:
+            # Fallback dynamic evaluation if trust_details was empty
+            dynamic_eval = engine.evaluate_incoming_report(
+                db=db,
+                normalized_type=r.identifier_type,
+                normalized_value=r.normalized_value,
+                reporter_id=r.reporter_id,
+                ip_prefix=r.ip_prefix,
+                amount_lost_inr=float(r.amount_lost_inr or 0.0),
+                payment_screenshot=r.payment_screenshot,
+                communication_screenshot=r.communication_screenshot,
+                note=r.note
+            )
+            breakdown_items = dynamic_eval.get("score_breakdown", [r.trust_reason or "Standard submission"])
+
+        effective_utr = r.extracted_utr or ocr_info.get("extracted_utr")
+        call_phone = ocr_info.get("call_log_extracted_phone")
+        call_match = ocr_info.get("call_log_match")
+        pay_amount = ocr_info.get("extracted_amount")
+        pay_match = ocr_info.get("payment_amount_match")
+
         items.append({
             "report_id": r.report_id,
             "case_id": r.case_id,
@@ -64,19 +99,28 @@ def list_moderator_reports(
             "channel": r.channel,
             "scam_type": r.scam_type,
             "identifier_type": r.identifier_type,
+            "identifier_value": r.identifier_value,
             "masked_value": r.masked_display_value,
             "pincode": r.pincode,
             "locality": r.locality,
             "city": r.city,
-            "has_screenshot": r.has_screenshot,
+            "has_screenshot": r.has_screenshot or bool(r.payment_screenshot or r.communication_screenshot),
             "has_payment_proof": bool(r.payment_screenshot),
             "has_comm_proof": bool(r.communication_screenshot),
-            "extracted_utr": r.extracted_utr,
+            "payment_screenshot": r.payment_screenshot,
+            "communication_screenshot": r.communication_screenshot,
+            "extracted_utr": effective_utr,
+            "call_log_extracted_phone": call_phone,
+            "call_log_match": call_match,
+            "payment_extracted_amount": pay_amount,
+            "payment_amount_match": pay_match,
             "amount_lost_inr": r.amount_lost_inr,
             "is_accepted": r.is_accepted,
             "trust_score": r.trust_score,
             "trust_rank": r.trust_rank,
             "trust_reason": r.trust_reason,
+            "trust_details": r.trust_details,
+            "score_breakdown": breakdown_items,
             "sanitized_note": r.note
         })
 

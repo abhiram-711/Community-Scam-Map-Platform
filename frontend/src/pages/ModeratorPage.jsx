@@ -11,6 +11,8 @@ export const ModeratorPage = () => {
   const [activeTab, setActiveTab] = useState("reports"); // reports, disputes
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
+  const [expandedReportId, setExpandedReportId] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
 
   useEffect(() => {
     if (authenticated) {
@@ -185,74 +187,258 @@ export const ModeratorPage = () => {
                   <th style={{ padding: "12px 14px", fontWeight: 700 }}>Category & Evidence</th>
                   <th style={{ padding: "12px 14px", fontWeight: 700 }}>Engine Score</th>
                   <th style={{ padding: "12px 14px", fontWeight: 700 }}>Signals & Notes</th>
-                  <th style={{ padding: "12px 14px", fontWeight: 700 }}>Actions</th>
+                  <th style={{ padding: "12px 14px", fontWeight: 700 }}>Actions & Inspection</th>
                 </tr>
               </thead>
               <tbody>
-                {reports.map((r) => (
-                  <tr key={r.report_id} style={{ borderBottom: "1px solid var(--border-color)" }}>
-                    <td style={{ padding: "12px 14px" }}>
-                      <strong style={{ color: "var(--text-main)" }}>{r.report_id}</strong>
-                      <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "2px" }}>{r.locality || r.pincode}</div>
-                    </td>
-                    <td style={{ padding: "12px 14px", fontFamily: "ui-monospace, monospace", fontWeight: 700 }}>
-                      <span style={{ background: "var(--bg-subtle)", padding: "3px 8px", borderRadius: "6px", border: "1px solid var(--border-color)" }}>
-                        {r.masked_value}
-                      </span>
-                    </td>
-                    <td style={{ padding: "12px 14px" }}>
-                      <div style={{ fontWeight: 600, textTransform: "capitalize" }}>{r.scam_type.replace(/-/g, " ")}</div>
-                      <div style={{ color: "var(--text-muted)", fontSize: "12px" }}>{r.channel}</div>
-                      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginTop: "4px" }}>
-                        {r.has_payment_proof && <span style={{ fontSize: "11px", background: "#dcfce7", color: "#166534", padding: "1px 6px", borderRadius: "4px", fontWeight: 600 }}>💳 Payment</span>}
-                        {r.has_comm_proof && <span style={{ fontSize: "11px", background: "#e0f2fe", color: "#0369a1", padding: "1px 6px", borderRadius: "4px", fontWeight: 600 }}>💬 Proof</span>}
-                        {r.extracted_utr && <span style={{ fontSize: "11px", background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: "4px", fontWeight: 700 }}>UTR: {r.extracted_utr}</span>}
-                      </div>
-                    </td>
-                    <td style={{ padding: "12px 14px" }}>
-                      <div>
-                        <span style={{
-                          display: "inline-block",
-                          padding: "2px 8px",
-                          borderRadius: "9999px",
-                          fontSize: "11.5px",
-                          fontWeight: 800,
-                          background: r.trust_rank === "MOST_LIKELY_SCAM" ? "#fee2e2" : r.trust_rank === "LIKELY_SCAM" ? "#ffedd5" : r.trust_rank === "UNVERIFIED" ? "#fef9c3" : "#f1f5f9",
-                          color: r.trust_rank === "MOST_LIKELY_SCAM" ? "#991b1b" : r.trust_rank === "LIKELY_SCAM" ? "#9a3412" : r.trust_rank === "UNVERIFIED" ? "#854d0e" : "#475569"
-                        }}>
-                          {r.trust_rank ? r.trust_rank.replace(/_/g, " ") : "UNVERIFIED"}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
-                        Score: <strong>{r.trust_score}</strong>
-                      </div>
-                    </td>
-                    <td style={{ padding: "12px 14px", maxWidth: "260px" }}>
-                      <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>{r.trust_reason}</div>
-                      {r.sanitized_note && <div style={{ fontSize: "12px", marginTop: "4px", fontStyle: "italic", color: "var(--text-main)" }}>"{r.sanitized_note.substring(0, 50)}..."</div>}
-                    </td>
-                    <td style={{ padding: "12px 14px" }}>
-                      <div style={{ display: "flex", gap: "6px" }}>
-                        <button
-                          onClick={() => handleReportAction(r.report_id, "accept")}
-                          className="btn btn-outline"
-                          style={{ height: "30px", padding: "0 10px", fontSize: "12px", color: "#16a34a", borderColor: "#86efac", fontWeight: 700 }}
-                          title="Confirm and accept report"
-                        >
-                          ✓ Accept
-                        </button>
-                        <button
-                          onClick={() => handleReportAction(r.report_id, "reject")}
-                          className="btn btn-outline"
-                          style={{ height: "30px", padding: "0 10px", fontSize: "12px", color: "#dc2626", borderColor: "#fca5a5", fontWeight: 700 }}
-                          title="Reject report as junk or spam"
-                        >
-                          ✕ Reject
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {reports.map((r) => {
+                  const isExpanded = expandedReportId === r.report_id;
+                  return (
+                    <React.Fragment key={r.report_id}>
+                      <tr style={{ borderBottom: isExpanded ? "none" : "1px solid var(--border-color)", background: isExpanded ? "var(--bg-subtle)" : "transparent" }}>
+                        <td style={{ padding: "12px 14px" }}>
+                          <strong style={{ color: "var(--text-main)" }}>{r.report_id}</strong>
+                          <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "2px" }}>{r.locality || r.pincode}</div>
+                        </td>
+                        <td style={{ padding: "12px 14px", fontFamily: "ui-monospace, monospace", fontWeight: 700 }}>
+                          <span style={{ background: "var(--bg-subtle)", padding: "3px 8px", borderRadius: "6px", border: "1px solid var(--border-color)" }}>
+                            {r.masked_value}
+                          </span>
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          <div style={{ fontWeight: 600, textTransform: "capitalize" }}>{r.scam_type.replace(/-/g, " ")}</div>
+                          <div style={{ color: "var(--text-muted)", fontSize: "12px" }}>{r.channel}</div>
+                          <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginTop: "4px" }}>
+                            {r.has_payment_proof && <span style={{ fontSize: "11px", background: "#dcfce7", color: "#166534", padding: "1px 6px", borderRadius: "4px", fontWeight: 600 }}>💳 Payment</span>}
+                            {r.has_comm_proof && <span style={{ fontSize: "11px", background: "#e0f2fe", color: "#0369a1", padding: "1px 6px", borderRadius: "4px", fontWeight: 600 }}>💬 Proof</span>}
+                            {r.extracted_utr && <span style={{ fontSize: "11px", background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: "4px", fontWeight: 700 }}>UTR: {r.extracted_utr}</span>}
+                          </div>
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          <div>
+                            <span style={{
+                              display: "inline-block",
+                              padding: "2px 8px",
+                              borderRadius: "9999px",
+                              fontSize: "11.5px",
+                              fontWeight: 800,
+                              background: r.trust_rank === "MOST_LIKELY_SCAM" ? "#fee2e2" : r.trust_rank === "LIKELY_SCAM" ? "#ffedd5" : r.trust_rank === "UNVERIFIED" ? "#fef9c3" : "#f1f5f9",
+                              color: r.trust_rank === "MOST_LIKELY_SCAM" ? "#991b1b" : r.trust_rank === "LIKELY_SCAM" ? "#9a3412" : r.trust_rank === "UNVERIFIED" ? "#854d0e" : "#475569"
+                            }}>
+                              {r.trust_rank ? r.trust_rank.replace(/_/g, " ") : "UNVERIFIED"}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
+                            Score: <strong>{r.trust_score}</strong>
+                          </div>
+                        </td>
+                        <td style={{ padding: "12px 14px", maxWidth: "260px" }}>
+                          <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>{r.trust_reason}</div>
+                          {r.sanitized_note && <div style={{ fontSize: "12px", marginTop: "4px", fontStyle: "italic", color: "var(--text-main)" }}>"{r.sanitized_note.substring(0, 50)}..."</div>}
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                            <button
+                              onClick={() => handleReportAction(r.report_id, "accept")}
+                              className="btn btn-outline"
+                              style={{ height: "30px", padding: "0 10px", fontSize: "12px", color: "#16a34a", borderColor: "#86efac", fontWeight: 700 }}
+                              title="Confirm and accept report"
+                            >
+                              ✓ Accept
+                            </button>
+                            <button
+                              onClick={() => handleReportAction(r.report_id, "reject")}
+                              className="btn btn-outline"
+                              style={{ height: "30px", padding: "0 10px", fontSize: "12px", color: "#dc2626", borderColor: "#fca5a5", fontWeight: 700 }}
+                              title="Reject report as junk or spam"
+                            >
+                              ✕ Reject
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedReportId(isExpanded ? null : r.report_id)}
+                            className="btn btn-outline"
+                            style={{
+                              marginTop: "8px",
+                              height: "28px",
+                              padding: "0 8px",
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                              color: "var(--brand-primary)",
+                              borderColor: "var(--border-color)",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              width: "100%",
+                              justifyContent: "center"
+                            }}
+                          >
+                            {isExpanded ? "▲ Hide Inspection" : "🔍 Inspect Bases & Images"}
+                          </button>
+                        </td>
+                      </tr>
+
+                      {/* Detailed Inspection Drawer */}
+                      {isExpanded && (
+                        <tr style={{ background: "var(--bg-subtle)", borderBottom: "2px solid var(--border-color)" }}>
+                          <td colSpan={6} style={{ padding: "16px 20px" }}>
+                            <div style={{ background: "var(--bg-surface)", padding: "18px 20px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "var(--shadow-sm)" }}>
+                              {/* 1. Score Bases Breakdown */}
+                              <div style={{ marginBottom: "16px" }}>
+                                <div style={{ fontWeight: 800, fontSize: "14px", color: "var(--text-main)", marginBottom: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                                  <span>📊</span>
+                                  <span>Bases for Trust Engine Score ({r.trust_score} Points)</span>
+                                </div>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                                  {r.score_breakdown && r.score_breakdown.length > 0 ? (
+                                    r.score_breakdown.map((item, idx) => {
+                                      const isBonus = item.startsWith("+");
+                                      const isPenalty = item.startsWith("-");
+                                      return (
+                                        <div
+                                          key={idx}
+                                          style={{
+                                            padding: "6px 12px",
+                                            borderRadius: "6px",
+                                            fontSize: "12.5px",
+                                            fontWeight: 600,
+                                            background: isBonus ? "#f0fdf4" : isPenalty ? "#fef2f2" : "var(--bg-subtle)",
+                                            color: isBonus ? "#166534" : isPenalty ? "#991b1b" : "var(--text-main)",
+                                            border: `1px solid ${isBonus ? "#bbf7d0" : isPenalty ? "#fecaca" : "var(--border-color)"}`,
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: "8px"
+                                          }}
+                                        >
+                                          <span>{isBonus ? "✅" : isPenalty ? "⚠️" : "ℹ️"}</span>
+                                          <span>{item}</span>
+                                        </div>
+                                      );
+                                    })
+                                  ) : (
+                                    <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>{r.trust_reason || "Initial registration"}</div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* 2. Image Forensic Extractions Grid: UTR & Call Log */}
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "16px", marginTop: "16px", borderTop: "1px solid var(--border-color)", paddingTop: "16px" }}>
+                                {/* Box A: Payment Proof & 12-Digit UTR Extraction */}
+                                <div style={{ background: "var(--bg-subtle)", padding: "14px", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
+                                  <div style={{ fontWeight: 700, fontSize: "13.5px", color: "var(--text-main)", marginBottom: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                                    <span>💳</span>
+                                    <span>1. Payment / UPI Receipt Proof</span>
+                                  </div>
+
+                                  <div style={{ fontSize: "13px", marginBottom: "6px" }}>
+                                    <strong>Extracted 12-Digit UTR: </strong>
+                                    {r.extracted_utr ? (
+                                      <span style={{ fontFamily: "monospace", fontWeight: 800, fontSize: "14px", color: "#1d4ed8", background: "#dbeafe", padding: "2px 8px", borderRadius: "4px" }}>
+                                        {r.extracted_utr}
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: "var(--text-muted)", fontStyle: "italic" }}>No 12-digit UTR found in receipt</span>
+                                    )}
+                                  </div>
+
+                                  <div style={{ fontSize: "13px", marginBottom: "6px" }}>
+                                    <strong>Entered Amount: </strong> ₹{parseFloat(r.amount_lost_inr || 0).toLocaleString("en-IN")}
+                                    {r.payment_extracted_amount && (
+                                      <span> | <strong>Receipt Amount: </strong> ₹{parseFloat(r.payment_extracted_amount).toLocaleString("en-IN")}</span>
+                                    )}
+                                  </div>
+
+                                  {r.payment_amount_match && r.payment_amount_match !== "INCONCLUSIVE" && (
+                                    <div style={{
+                                      padding: "4px 8px",
+                                      borderRadius: "6px",
+                                      fontSize: "12px",
+                                      fontWeight: 700,
+                                      marginBottom: "8px",
+                                      display: "inline-block",
+                                      background: r.payment_amount_match === "MATCH" ? "#dcfce7" : "#fee2e2",
+                                      color: r.payment_amount_match === "MATCH" ? "#166534" : "#991b1b"
+                                    }}>
+                                      {r.payment_amount_match === "MATCH" ? "✓ Amount Matched (+1.0 bonus applied)" : "⚠️ Amount Mismatch (-1.0 penalty applied)"}
+                                    </div>
+                                  )}
+
+                                  {r.payment_screenshot ? (
+                                    <div style={{ marginTop: "8px" }}>
+                                      <div style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>Receipt Image (Click to view full size):</div>
+                                      <img
+                                        src={r.payment_screenshot}
+                                        alt="Payment Proof"
+                                        onClick={() => setPreviewImage(r.payment_screenshot)}
+                                        style={{ maxHeight: "130px", maxWidth: "100%", borderRadius: "6px", border: "1px solid var(--border-color)", cursor: "pointer", objectFit: "contain", background: "#ffffff" }}
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "6px", fontStyle: "italic" }}>No payment screenshot attached</div>
+                                  )}
+                                </div>
+
+                                {/* Box B: Call Log / Chat Proof & Phone Extraction */}
+                                <div style={{ background: "var(--bg-subtle)", padding: "14px", borderRadius: "10px", border: "1px solid var(--border-color)" }}>
+                                  <div style={{ fontWeight: 700, fontSize: "13.5px", color: "var(--text-main)", marginBottom: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                                    <span>💬</span>
+                                    <span>2. Call Log / Chat Proof</span>
+                                  </div>
+
+                                  <div style={{ fontSize: "13px", marginBottom: "6px" }}>
+                                    <strong>Extracted Phone from Call Log: </strong>
+                                    {r.call_log_extracted_phone ? (
+                                      <span style={{ fontFamily: "monospace", fontWeight: 800, fontSize: "14px", color: "#0369a1", background: "#e0f2fe", padding: "2px 8px", borderRadius: "4px" }}>
+                                        {r.call_log_extracted_phone}
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: "var(--text-muted)", fontStyle: "italic" }}>No phone number found in call log image</span>
+                                    )}
+                                  </div>
+
+                                  <div style={{ fontSize: "13px", marginBottom: "6px" }}>
+                                    <strong>Reported Target Identifier: </strong>
+                                    <span style={{ fontFamily: "monospace", fontWeight: 700 }}>{r.identifier_value || r.masked_value}</span>
+                                  </div>
+
+                                  {r.call_log_match && r.call_log_match !== "INCONCLUSIVE" && (
+                                    <div style={{
+                                      padding: "4px 8px",
+                                      borderRadius: "6px",
+                                      fontSize: "12px",
+                                      fontWeight: 700,
+                                      marginBottom: "8px",
+                                      display: "inline-block",
+                                      background: r.call_log_match === "MATCH" ? "#dcfce7" : "#fee2e2",
+                                      color: r.call_log_match === "MATCH" ? "#166534" : "#991b1b"
+                                    }}>
+                                      {r.call_log_match === "MATCH" ? "✓ Phone Matched Reported Target (+1.0 bonus applied)" : "⚠️ Phone Mismatch with Reported Target (-1.0 penalty applied)"}
+                                    </div>
+                                  )}
+
+                                  {r.communication_screenshot ? (
+                                    <div style={{ marginTop: "8px" }}>
+                                      <div style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>Call Log Image (Click to view full size):</div>
+                                      <img
+                                        src={r.communication_screenshot}
+                                        alt="Call Log Proof"
+                                        onClick={() => setPreviewImage(r.communication_screenshot)}
+                                        style={{ maxHeight: "130px", maxWidth: "100%", borderRadius: "6px", border: "1px solid var(--border-color)", cursor: "pointer", objectFit: "contain", background: "#ffffff" }}
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "6px", fontStyle: "italic" }}>No call log screenshot attached</div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -302,6 +488,54 @@ export const ModeratorPage = () => {
                 </div>
               ))
             )}
+          </div>
+        )}
+        {/* Image Preview Modal */}
+        {previewImage && (
+          <div
+            onClick={() => setPreviewImage(null)}
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: "rgba(0, 0, 0, 0.75)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9999,
+              padding: "20px"
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "#ffffff",
+                padding: "16px",
+                borderRadius: "14px",
+                maxWidth: "92vw",
+                maxHeight: "90vh",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.3)"
+              }}
+            >
+              <img
+                src={previewImage}
+                alt="Evidence Full Preview"
+                style={{ maxWidth: "100%", maxHeight: "78vh", objectFit: "contain", borderRadius: "8px" }}
+              />
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="btn btn-primary"
+                style={{ marginTop: "14px", height: "36px", padding: "0 24px" }}
+              >
+                ✕ Close Image
+              </button>
+            </div>
           </div>
         )}
       </div>
