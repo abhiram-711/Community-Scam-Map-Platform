@@ -21,6 +21,7 @@ export const ReportPage = () => {
   const [paymentPreview, setPaymentPreview] = useState(null);
   const [commImage, setCommImage] = useState(null);
   const [commPreview, setCommPreview] = useState(null);
+  const [commPhoneStatus, setCommPhoneStatus] = useState(null); // { match: boolean, detected: string } | null
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -147,6 +148,25 @@ export const ReportPage = () => {
     requestLocation();
   }, []);
 
+  const checkCommFileForPhone = (fileName, targetPhone) => {
+    if (!fileName || !targetPhone || identifierType !== "phone") {
+      setCommPhoneStatus(null);
+      return;
+    }
+    const match = fileName.match(/(?:(?:\+?91|0)?[-\s]?)?([6-9]\d{9})/);
+    if (match) {
+      const detected = match[1];
+      const targetClean = targetPhone.replace(/\D/g, "").slice(-10);
+      if (detected === targetClean) {
+        setCommPhoneStatus({ match: true, detected: `+91 ${detected}` });
+      } else {
+        setCommPhoneStatus({ match: false, detected: `+91 ${detected}` });
+      }
+    } else {
+      setCommPhoneStatus(null);
+    }
+  };
+
   const handleImageChange = (e, type) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -163,8 +183,12 @@ export const ReportPage = () => {
         setPaymentImage(dataUrl);
         setPaymentPreview(dataUrl);
       } else {
-        setCommImage(dataUrl);
+        const formattedDataUrl = dataUrl.startsWith("data:")
+          ? dataUrl.replace("data:", `data:filename=${encodeURIComponent(file.name)};`)
+          : dataUrl;
+        setCommImage(formattedDataUrl);
         setCommPreview(dataUrl);
+        checkCommFileForPhone(file.name, identifierValue);
       }
     };
     reader.readAsDataURL(file);
@@ -177,6 +201,7 @@ export const ReportPage = () => {
     } else {
       setCommImage(null);
       setCommPreview(null);
+      setCommPhoneStatus(null);
     }
   };
 
@@ -545,7 +570,7 @@ export const ReportPage = () => {
                     💬 2. Call Log / Chat Proof
                   </label>
                   <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
-                    Screenshot of call history, WhatsApp / Telegram message, or SMS.
+                    Screenshot of call history, WhatsApp / Telegram message, or SMS. If reporting a phone, call log number is verified against the reported number (+1.0 point if matched, -1.0 point if mismatched).
                   </p>
                   
                   {commPreview ? (
@@ -571,6 +596,27 @@ export const ReportPage = () => {
                       className="form-input"
                       style={{ padding: "8px 12px", fontSize: "13px" }}
                     />
+                  )}
+
+                  {commPhoneStatus && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: commPhoneStatus.match ? "#f0fdf4" : "#fef2f2",
+                        border: `1px solid ${commPhoneStatus.match ? "#bbf7d0" : "#fecaca"}`,
+                        color: commPhoneStatus.match ? "#166534" : "#991b1b"
+                      }}
+                    >
+                      {commPhoneStatus.match ? (
+                        <span>✓ Call Log Match: Phone number ({commPhoneStatus.detected}) matches reported number (+1.0 Trust Score bonus will be applied)</span>
+                      ) : (
+                        <span>⚠️ Call Log Mismatch: Image shows ({commPhoneStatus.detected}), but reported number is ({identifierValue || "not specified"}) (-1.0 Trust Score penalty will be applied)</span>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

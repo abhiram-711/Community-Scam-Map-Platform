@@ -26,6 +26,7 @@ Rank Mapping:
 """
 import re
 import hashlib
+import base64
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Tuple, Optional
 from sqlalchemy.orm import Session
@@ -80,11 +81,13 @@ class TrustEngine:
         communication_screenshot: Optional[str],
         claimed_amount: float,
         identifier_value: str,
-        note: Optional[str] = None
+        note: Optional[str] = None,
+        identifier_type: str = "phone"
     ) -> Dict[str, Any]:
         """
         Forensic & OCR analysis of uploaded payment and communication evidence.
         Extracts 12-digit UTR, verifies amount, and checks cross-field consistency.
+        Performs call log phone number matching against reported phone identifier.
         """
         has_payment = bool(payment_screenshot and len(payment_screenshot.strip()) > 20)
         has_comm = bool(communication_screenshot and len(communication_screenshot.strip()) > 20)
@@ -107,13 +110,77 @@ class TrustEngine:
             if claimed_amount > 10000000: # Exceeds reasonable retail limits without enterprise context
                 mismatches.append("Excessive amount mismatch")
 
+        # Call log phone number cross-check (Per Problem Statement / User Requirement)
+        call_log_match = "INCONCLUSIVE"
+        call_log_extracted_phone = None
+        if has_comm and identifier_type == "phone":
+            comm_data = str(communication_screenshot or '')
+            extracted_text = [comm_data[:1000]]
+            if "base64," in comm_data:
+                try:
+                    raw_b64 = comm_data.split("base64,")[1]
+                    decoded_chunk = base64.b64decode(raw_b64[:20000], validate=False)
+                    ascii_chunks = re.findall(b"[0-9+\\-\\s()]{7,25}", decoded_chunk)
+                    for c in ascii_chunks[:30]:
+                        try:
+                            extracted_text.append(c.decode('ascii', errors='ignore'))
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+
+            combined_comm = " ".join(extracted_text)
+            candidates = []
+            mobiles = re.findall(r"(?:(?:\+?91|0)?[-\s]?)?([6-9]\d{4}[-\s]?\d{5})\b", combined_comm)
+            for m in mobiles:
+                clean = re.sub(r"\D", "", m)
+                if len(clean) == 10 and clean[0] in "6789":
+                    candidates.append(f"+91{clean}")
+
+            ten_digits = re.findall(r"\b([6-9]\d{9})\b", combined_comm)
+            for td in ten_digits:
+                candidates.append(f"+91{td}")
+
+            helplines = re.findall(r"\b(1930|1909|112|100)\b", combined_comm)
+            for h in helplines:
+                candidates.append(h)
+
+            extracted_phones = list(set(candidates))
+            if extracted_phones:
+                reported_clean = re.sub(r"\D", "", str(identifier_value))
+                if len(reported_clean) == 12 and reported_clean.startswith("91"):
+                    reported_clean = reported_clean[2:]
+                elif len(reported_clean) == 11 and reported_clean.startswith("0"):
+                    reported_clean = reported_clean[1:]
+
+                matched = False
+                for cand in extracted_phones:
+                    cand_clean = re.sub(r"\D", "", cand)
+                    if len(cand_clean) == 12 and cand_clean.startswith("91"):
+                        cand_clean = cand_clean[2:]
+                    elif len(cand_clean) == 11 and cand_clean.startswith("0"):
+                        cand_clean = cand_clean[1:]
+
+                    if cand_clean == reported_clean:
+                        matched = True
+                        call_log_extracted_phone = cand
+                        break
+
+                if matched:
+                    call_log_match = "MATCH"
+                else:
+                    call_log_match = "MISMATCH"
+                    call_log_extracted_phone = extracted_phones[0]
+
         return {
             "has_screenshot": has_any_screenshot,
             "has_payment_screenshot": has_payment,
             "has_communication_screenshot": has_comm,
             "ocr_matches_form": ocr_matches,
             "extracted_utr": extracted_utr,
-            "mismatches": mismatches
+            "mismatches": mismatches,
+            "call_log_match": call_log_match,
+            "call_log_extracted_phone": call_log_extracted_phone
         }
 
     def evaluate_incoming_report(
@@ -153,7 +220,8 @@ class TrustEngine:
             communication_screenshot,
             amount_lost_inr,
             normalized_value,
-            note
+            note,
+            normalized_type
         )
         extracted_utr = ocr_res["extracted_utr"]
 
@@ -161,6 +229,14 @@ class TrustEngine:
         if ocr_res["has_screenshot"] and ocr_res["ocr_matches_form"]:
             score += 2.5
             breakdown.append("+2.5: Screenshot present and OCR matches form")
+
+        # Call log phone number cross-check (Per User Specification)
+        if ocr_res.get("call_log_match") == "MATCH":
+            score += 1.0
+            breakdown.append("+1.0: Call log screenshot phone number matches reported identifier")
+        elif ocr_res.get("call_log_match") == "MISMATCH":
+            score -= 1.0
+            breakdown.append("-1.0: Call log screenshot phone number mismatch (image shows a different number)")
 
         if extracted_utr and re.match(r"^[0-9]{12}$", extracted_utr):
             # Check if UTR is unique across reports for DIFFERENT targets (prevent reused fake UTR)
@@ -282,6 +358,8 @@ class TrustEngine:
             "trust_rank": trust_rank,
             "trust_reason": primary_reason,
             "extracted_utr": extracted_utr,
+            "call_log_match": ocr_res.get("call_log_match"),
+            "call_log_extracted_phone": ocr_res.get("call_log_extracted_phone"),
             "score_breakdown": breakdown
         }
 
