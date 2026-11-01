@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models import Report, IdentifierSummary, Challenge
 from backend.app.verified_data import VERIFIED_ENTITIES
+from backend.app.ocr_service import analyze_image_evidence
 
 # Known national cybercrime intelligence database / advisories
 EXTERNAL_SCAM_DATABASE = {
@@ -110,115 +111,151 @@ class TrustEngine:
             if claimed_amount > 10000000: # Exceeds reasonable retail limits without enterprise context
                 mismatches.append("Excessive amount mismatch")
 
-        # Payment receipt amount cross-check (Per User Specification)
+        # Payment receipt amount & UTR cross-check (Per User Specification)
         extracted_amount = None
         payment_amount_match = "INCONCLUSIVE"
         if has_payment:
             pay_data = str(payment_screenshot or '')
-            extracted_pay_text = [pay_data[:1000]]
-            if "base64," in pay_data:
-                try:
-                    raw_b64 = pay_data.split("base64,")[1]
-                    decoded_chunk = base64.b64decode(raw_b64[:20000], validate=False)
-                    ascii_chunks = re.findall(b"[0-9.,INRrsRs\x80-\xFF]{3,30}", decoded_chunk)
-                    for c in ascii_chunks[:30]:
-                        try:
-                            extracted_pay_text.append(c.decode('ascii', errors='ignore'))
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
+            
+            # 1. Real OCR extraction on screenshot image pixels
+            pay_analysis = analyze_image_evidence(pay_data)
+            detected_amounts = pay_analysis.get("amounts", [])
+            detected_utrs = pay_analysis.get("utrs", [])
 
-            combined_pay = " ".join(extracted_pay_text)
-            explicit_match = re.search(r"(?:amount|amt|inr|rs|rs\.|₹)[_:\s=]*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)", combined_pay, re.IGNORECASE)
-            if explicit_match:
-                try:
-                    extracted_amount = float(explicit_match.group(1).replace(",", ""))
-                except ValueError:
-                    pass
+            if detected_utrs and not extracted_utr:
+                extracted_utr = detected_utrs[0]
 
-            if extracted_amount is None:
-                fn_match = re.search(r"(?:receipt|payment|txn|pay|amt)[_-]*([0-9]+(?:\.[0-9]{1,2})?)", combined_pay, re.IGNORECASE)
-                if fn_match:
+            if detected_amounts and claimed_amount > 0:
+                matched_amt = None
+                for a in detected_amounts:
+                    if abs(a - claimed_amount) < 1.0:
+                        matched_amt = a
+                        break
+                if matched_amt is not None:
+                    extracted_amount = matched_amt
+                    payment_amount_match = "MATCH"
+                else:
+                    extracted_amount = detected_amounts[0]
+                    payment_amount_match = "MISMATCH"
+
+            # 2. Fallback to filename/metadata checks for backwards-compatibility
+            if payment_amount_match == "INCONCLUSIVE":
+                extracted_pay_text = [pay_data[:1000]]
+                combined_pay = " ".join(extracted_pay_text)
+                explicit_match = re.search(r"(?:amount|amt|inr|rs|rs\.|₹)[_:\s=]*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)", combined_pay, re.IGNORECASE)
+                if explicit_match:
                     try:
-                        extracted_amount = float(fn_match.group(1))
+                        extracted_amount = float(explicit_match.group(1).replace(",", ""))
                     except ValueError:
                         pass
 
-            if not extracted_utr:
-                utr_match_pay = re.search(r"(?:utr|ref|rrn)[_:\s=]*([0-9]{12})", combined_pay, re.IGNORECASE)
-                if not utr_match_pay:
-                    utr_match_pay = re.search(r"\b([0-9]{12})\b", combined_pay)
-                if utr_match_pay:
-                    extracted_utr = utr_match_pay.group(1)
+                if extracted_amount is None:
+                    fn_match = re.search(r"(?:receipt|payment|txn|pay|amt)[_-]*([0-9]+(?:\.[0-9]{1,2})?)", combined_pay, re.IGNORECASE)
+                    if fn_match:
+                        try:
+                            extracted_amount = float(fn_match.group(1))
+                        except ValueError:
+                            pass
 
-            if extracted_amount is not None and claimed_amount > 0:
-                if abs(extracted_amount - claimed_amount) < 1.0:
-                    payment_amount_match = "MATCH"
-                else:
-                    payment_amount_match = "MISMATCH"
+                if not extracted_utr:
+                    utr_match_pay = re.search(r"(?:utr|ref|rrn)[_:\s=]*([0-9]{12})", combined_pay, re.IGNORECASE)
+                    if not utr_match_pay:
+                        utr_match_pay = re.search(r"\b([0-9]{12})\b", combined_pay)
+                    if utr_match_pay:
+                        extracted_utr = utr_match_pay.group(1)
 
-        # Call log phone number cross-check (Per Problem Statement / User Requirement)
+                if extracted_amount is not None and claimed_amount > 0:
+                    if abs(extracted_amount - claimed_amount) < 1.0:
+                        payment_amount_match = "MATCH"
+                    else:
+                        payment_amount_match = "MISMATCH"
+
+        # Call log phone number / SMS sender cross-check (Per Problem Statement / User Requirement)
         call_log_match = "INCONCLUSIVE"
         call_log_extracted_phone = None
-        if has_comm and identifier_type == "phone":
+        if has_comm:
             comm_data = str(communication_screenshot or '')
-            extracted_text = [comm_data[:1000]]
-            if "base64," in comm_data:
-                try:
-                    raw_b64 = comm_data.split("base64,")[1]
-                    decoded_chunk = base64.b64decode(raw_b64[:20000], validate=False)
-                    ascii_chunks = re.findall(b"[0-9+\\-\\s()]{7,25}", decoded_chunk)
-                    for c in ascii_chunks[:30]:
-                        try:
-                            extracted_text.append(c.decode('ascii', errors='ignore'))
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
+            
+            # 1. Real OCR extraction on screenshot image pixels
+            comm_analysis = analyze_image_evidence(comm_data)
+            detected_phones = comm_analysis.get("phones", [])
+            detected_senders = comm_analysis.get("sender_ids", [])
 
-            combined_comm = " ".join(extracted_text)
-            candidates = []
-            mobiles = re.findall(r"(?:(?:\+?91|0)?[-\s]?)?([6-9]\d{4}[-\s]?\d{5})\b", combined_comm)
-            for m in mobiles:
-                clean = re.sub(r"\D", "", m)
-                if len(clean) == 10 and clean[0] in "6789":
-                    candidates.append(f"+91{clean}")
-
-            ten_digits = re.findall(r"\b([6-9]\d{9})\b", combined_comm)
-            for td in ten_digits:
-                candidates.append(f"+91{td}")
-
-            helplines = re.findall(r"\b(1930|1909|112|100)\b", combined_comm)
-            for h in helplines:
-                candidates.append(h)
-
-            extracted_phones = list(set(candidates))
-            if extracted_phones:
+            if identifier_type == "phone":
                 reported_clean = re.sub(r"\D", "", str(identifier_value))
                 if len(reported_clean) == 12 and reported_clean.startswith("91"):
                     reported_clean = reported_clean[2:]
                 elif len(reported_clean) == 11 and reported_clean.startswith("0"):
                     reported_clean = reported_clean[1:]
 
-                matched = False
-                for cand in extracted_phones:
-                    cand_clean = re.sub(r"\D", "", cand)
-                    if len(cand_clean) == 12 and cand_clean.startswith("91"):
-                        cand_clean = cand_clean[2:]
-                    elif len(cand_clean) == 11 and cand_clean.startswith("0"):
-                        cand_clean = cand_clean[1:]
-
-                    if cand_clean == reported_clean:
-                        matched = True
-                        call_log_extracted_phone = cand
+                matched_p = None
+                for p in detected_phones:
+                    clean_p = re.sub(r"\D", "", p)[-10:]
+                    if clean_p == reported_clean:
+                        matched_p = p
                         break
 
-                if matched:
+                if matched_p:
                     call_log_match = "MATCH"
-                else:
+                    call_log_extracted_phone = matched_p
+                elif detected_phones:
                     call_log_match = "MISMATCH"
-                    call_log_extracted_phone = extracted_phones[0]
+                    call_log_extracted_phone = detected_phones[0]
+
+            elif identifier_type == "sms_sender":
+                clean_reported_sender = re.sub(r"^[A-Za-z]{2}-", "", str(identifier_value)).upper()
+                if clean_reported_sender in detected_senders:
+                    call_log_match = "MATCH"
+                    call_log_extracted_phone = clean_reported_sender
+                elif detected_senders:
+                    call_log_match = "MISMATCH"
+                    call_log_extracted_phone = detected_senders[0]
+
+            # 2. Fallback to filename/metadata checks for backwards-compatibility
+            if call_log_match == "INCONCLUSIVE" and identifier_type == "phone":
+                extracted_text = [comm_data[:1000]]
+                combined_comm = " ".join(extracted_text)
+                candidates = []
+                mobiles = re.findall(r"(?:(?:\+?91|0)?[-\s]?)?([6-9]\d{4}[-\s]?\d{5})\b", combined_comm)
+                for m in mobiles:
+                    clean = re.sub(r"\D", "", m)
+                    if len(clean) == 10 and clean[0] in "6789":
+                        candidates.append(f"+91{clean}")
+
+                ten_digits = re.findall(r"\b([6-9]\d{9})\b", combined_comm)
+                for td in ten_digits:
+                    candidates.append(f"+91{td}")
+
+                helplines = re.findall(r"\b(1930|1909|112|100)\b", combined_comm)
+                for h in helplines:
+                    candidates.append(h)
+
+                extracted_phones = list(set(candidates))
+                if extracted_phones:
+                    reported_clean = re.sub(r"\D", "", str(identifier_value))
+                    if len(reported_clean) == 12 and reported_clean.startswith("91"):
+                        reported_clean = reported_clean[2:]
+                    elif len(reported_clean) == 11 and reported_clean.startswith("0"):
+                        reported_clean = reported_clean[1:]
+
+                    matched = False
+                    for cand in extracted_phones:
+                        cand_clean = re.sub(r"\D", "", cand)
+                        if len(cand_clean) == 12 and cand_clean.startswith("91"):
+                            cand_clean = cand_clean[2:]
+                        elif len(cand_clean) == 11 and cand_clean.startswith("0"):
+                            cand_clean = cand_clean[1:]
+
+                        if cand_clean == reported_clean:
+                            matched = True
+                            call_log_extracted_phone = cand
+                            break
+
+                    if matched:
+                        call_log_match = "MATCH"
+                    else:
+                        call_log_match = "MISMATCH"
+                        call_log_extracted_phone = extracted_phones[0]
 
         return {
             "has_screenshot": has_any_screenshot,

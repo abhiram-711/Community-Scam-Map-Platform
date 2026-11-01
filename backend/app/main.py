@@ -17,7 +17,8 @@ from backend.app.routes import (
     alerts,
     challenges,
     license as license_route,
-    admin
+    admin,
+    ocr
 )
 
 # Initialize DB tables
@@ -76,7 +77,8 @@ class LicenseEnforcementMiddleware:
             check_path.startswith("/map") or
             check_path.startswith("/alerts") or
             check_path.startswith("/challenges") or
-            check_path.startswith("/admin")
+            check_path.startswith("/admin") or
+            check_path.startswith("/ocr")
         )
 
         if not is_exempt and is_protected:
@@ -103,6 +105,7 @@ app.include_router(alerts.router)
 app.include_router(challenges.router)
 app.include_router(license_route.router)
 app.include_router(admin.router)
+app.include_router(ocr.router)
 
 # Also register with /api prefix so web frontend requests work seamlessly in both dev and standalone production
 api_router = APIRouter(prefix="/api")
@@ -114,6 +117,7 @@ api_router.include_router(alerts.router, include_in_schema=False)
 api_router.include_router(challenges.router, include_in_schema=False)
 api_router.include_router(license_route.router, include_in_schema=False)
 api_router.include_router(admin.router, include_in_schema=False)
+api_router.include_router(ocr.router, include_in_schema=False)
 app.include_router(api_router)
 
 # Mount frontend production build if available

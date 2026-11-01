@@ -20,10 +20,16 @@ export const ReportPage = () => {
   const [paymentImage, setPaymentImage] = useState(null);
   const [paymentPreview, setPaymentPreview] = useState(null);
   const [paymentFileName, setPaymentFileName] = useState("");
-  const [paymentAmountStatus, setPaymentAmountStatus] = useState(null); // { match: boolean | null, detected: number | null, utr: string | null } | null
+  const [paymentAmountStatus, setPaymentAmountStatus] = useState(null);
+  const [paymentScanning, setPaymentScanning] = useState(false);
+  const [paymentOcrResult, setPaymentOcrResult] = useState(null);
+
   const [commImage, setCommImage] = useState(null);
   const [commPreview, setCommPreview] = useState(null);
-  const [commPhoneStatus, setCommPhoneStatus] = useState(null); // { match: boolean, detected: string } | null
+  const [commFileName, setCommFileName] = useState("");
+  const [commPhoneStatus, setCommPhoneStatus] = useState(null);
+  const [commScanning, setCommScanning] = useState(false);
+  const [commOcrResult, setCommOcrResult] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -270,6 +276,114 @@ export const ReportPage = () => {
     requestLocation();
   }, []);
 
+  const applyPaymentOcr = (ocrRes, currentAmount) => {
+    if (!ocrRes) return;
+    const detectedAmt = ocrRes.amounts && ocrRes.amounts.length > 0 ? ocrRes.amounts[0] : null;
+    const detectedUtr = ocrRes.utrs && ocrRes.utrs.length > 0 ? ocrRes.utrs[0] : null;
+    const utrStatus = ocrRes.utr_status || {};
+    const entered = parseFloat(currentAmount);
+
+    let match = null;
+    let matchedAmt = detectedAmt;
+
+    if (ocrRes.amounts && ocrRes.amounts.length > 0 && !isNaN(entered) && entered > 0) {
+      const foundMatch = ocrRes.amounts.find((a) => Math.abs(a - entered) < 1.0);
+      if (foundMatch !== undefined) {
+        match = true;
+        matchedAmt = foundMatch;
+      } else {
+        match = false;
+      }
+    }
+
+    setPaymentAmountStatus({
+      match,
+      detected: matchedAmt,
+      utr: detectedUtr,
+      isDuplicateUtr: Boolean(utrStatus.is_duplicate),
+      utrMessage: utrStatus.message,
+      ocrText: ocrRes.ocr_text,
+      noAmountFound: !ocrRes.amounts || ocrRes.amounts.length === 0
+    });
+  };
+
+  const applyCommOcr = (ocrRes, currentType, currentVal) => {
+    if (!ocrRes) return;
+    const phones = ocrRes.phones || [];
+    const senders = ocrRes.sender_ids || [];
+
+    if (currentType === "phone" && currentVal) {
+      const targetClean = currentVal.replace(/\D/g, "").slice(-10);
+      if (phones.length > 0) {
+        const found = phones.find((p) => p.replace(/\D/g, "").slice(-10) === targetClean);
+        if (found) {
+          setCommPhoneStatus({ match: true, detected: `+91 ${found}`, ocrText: ocrRes.ocr_text });
+        } else {
+          setCommPhoneStatus({ match: false, detected: `+91 ${phones[0]}`, ocrText: ocrRes.ocr_text });
+        }
+      } else {
+        setCommPhoneStatus({ match: null, detected: null, ocrText: ocrRes.ocr_text, noPhoneFound: true });
+      }
+    } else if (currentType === "sender_id" && currentVal) {
+      const targetClean = currentVal.replace(/^[A-Za-z]{2}-/, "").toUpperCase();
+      if (senders.length > 0) {
+        const found = senders.find((s) => s.toUpperCase() === targetClean);
+        if (found) {
+          setCommPhoneStatus({ match: true, detected: found, ocrText: ocrRes.ocr_text });
+        } else {
+          setCommPhoneStatus({ match: false, detected: senders[0], ocrText: ocrRes.ocr_text });
+        }
+      } else {
+        setCommPhoneStatus({ match: null, detected: null, ocrText: ocrRes.ocr_text, noSenderFound: true });
+      }
+    } else {
+      setCommPhoneStatus(null);
+    }
+  };
+
+  const scanEvidenceImage = async (dataUrl, type, currentAmount, currentIdType, currentIdVal) => {
+    const isPayment = type === "payment";
+    if (isPayment) setPaymentScanning(true);
+    else setCommScanning(true);
+
+    try {
+      const resp = await fetch("/api/ocr/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          image_data: dataUrl,
+          evidence_type: isPayment ? "payment" : "communication",
+          claimed_amount: parseFloat(currentAmount) || 0,
+          identifier_type: currentIdType,
+          identifier_value: currentIdVal
+        })
+      });
+
+      if (!resp.ok) {
+        throw new Error("OCR endpoint returned " + resp.status);
+      }
+
+      const res = await resp.json();
+      if (isPayment) {
+        setPaymentOcrResult(res);
+        applyPaymentOcr(res, currentAmount);
+      } else {
+        setCommOcrResult(res);
+        applyCommOcr(res, currentIdType, currentIdVal);
+      }
+    } catch (err) {
+      console.warn("OCR API scan error, falling back to filename inspection:", err);
+      if (isPayment) {
+        checkPaymentFileForDetails(paymentFileName, currentAmount);
+      } else {
+        checkCommFileForPhone(commFileName, currentIdVal);
+      }
+    } finally {
+      if (isPayment) setPaymentScanning(false);
+      else setCommScanning(false);
+    }
+  };
+
   const checkPaymentFileForDetails = (fileName, currentAmount) => {
     if (!fileName) {
       setPaymentAmountStatus(null);
@@ -334,14 +448,15 @@ export const ReportPage = () => {
           : dataUrl;
         setPaymentImage(formattedDataUrl);
         setPaymentPreview(dataUrl);
-        checkPaymentFileForDetails(file.name, amountLost);
+        scanEvidenceImage(dataUrl, "payment", amountLost, identifierType, identifierValue);
       } else {
+        setCommFileName(file.name);
         const formattedDataUrl = dataUrl.startsWith("data:")
           ? dataUrl.replace("data:", `data:filename=${encodeURIComponent(file.name)};`)
           : dataUrl;
         setCommImage(formattedDataUrl);
         setCommPreview(dataUrl);
-        checkCommFileForPhone(file.name, identifierValue);
+        scanEvidenceImage(dataUrl, "comm", amountLost, identifierType, identifierValue);
       }
     };
     reader.readAsDataURL(file);
@@ -353,10 +468,15 @@ export const ReportPage = () => {
       setPaymentPreview(null);
       setPaymentFileName("");
       setPaymentAmountStatus(null);
+      setPaymentOcrResult(null);
+      setPaymentScanning(false);
     } else {
       setCommImage(null);
       setCommPreview(null);
+      setCommFileName("");
       setCommPhoneStatus(null);
+      setCommOcrResult(null);
+      setCommScanning(false);
     }
   };
 
@@ -371,6 +491,11 @@ export const ReportPage = () => {
     }
     setIdentifierValue(val);
     setError(null);
+    if (commOcrResult) {
+      applyCommOcr(commOcrResult, identifierType, val);
+    } else if (commFileName) {
+      checkCommFileForPhone(commFileName, val);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -499,6 +624,7 @@ export const ReportPage = () => {
                     onClick={() => {
                       setIdentifierType(opt.id);
                       setIdentifierValue("");
+                      setCommPhoneStatus(null);
                       setError(null);
                     }}
                     className={`btn ${identifierType === opt.id ? "btn-primary" : "btn-outline"}`}
@@ -942,7 +1068,9 @@ export const ReportPage = () => {
                 onChange={(e) => {
                   const val = e.target.value;
                   setAmountLost(val);
-                  if (paymentFileName) {
+                  if (paymentOcrResult) {
+                    applyPaymentOcr(paymentOcrResult, val);
+                  } else if (paymentFileName) {
                     checkPaymentFileForDetails(paymentFileName, val);
                   }
                 }}
@@ -955,7 +1083,7 @@ export const ReportPage = () => {
                 📸 Attach Screenshots for Evidence Verification (Optional)
               </div>
               <p style={{ fontSize: "13.5px", color: "var(--text-muted)", marginBottom: "16px" }}>
-                Screenshots provide strong corroboration across all reporting sections. The trust engine automatically cross-checks payment amounts (+1.0 for match, -1.0 for mismatch), verifies 12-digit UPI UTR numbers (+1.5 if valid), and penalizes duplicate receipt reuse (-3.0) to prevent false or recycled complaints.
+                Screenshots provide strong corroboration across all reporting sections. Real-time OCR extracts payment amounts (+1.0 for match, -1.0 for mismatch), validates 12-digit UPI UTR numbers (+1.5 if unique), and penalizes duplicate receipt reuse (-3.0) to prevent false or recycled complaints.
               </p>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
@@ -965,7 +1093,7 @@ export const ReportPage = () => {
                     💳 1. Payment / UPI Receipt Proof
                   </label>
                   <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
-                    Screenshot from GPay, PhonePe, Paytm, or Netbanking. Amount in image is verified against entered amount (+1.0 bonus if matched, -1.0 penalty if mismatched). 12-digit UTR is stored to prevent stolen receipt reuse.
+                    Screenshot from GPay, PhonePe, Paytm, or Netbanking. Visual OCR extracts amount and matches against entered amount (+1.0 bonus, -1.0 penalty). 12-digit UTR is stored to prevent stolen receipt reuse.
                   </p>
                   
                   {paymentPreview ? (
@@ -993,7 +1121,7 @@ export const ReportPage = () => {
                     />
                   )}
 
-                  {paymentAmountStatus && paymentAmountStatus.detected !== null && (
+                  {paymentScanning && (
                     <div
                       style={{
                         marginTop: "10px",
@@ -1001,36 +1129,79 @@ export const ReportPage = () => {
                         borderRadius: "8px",
                         fontSize: "12.5px",
                         fontWeight: 600,
-                        background: paymentAmountStatus.match === true ? "#f0fdf4" : (paymentAmountStatus.match === false ? "#fef2f2" : "#f8fafc"),
-                        border: `1px solid ${paymentAmountStatus.match === true ? "#bbf7d0" : (paymentAmountStatus.match === false ? "#fecaca" : "#e2e8f0")}`,
-                        color: paymentAmountStatus.match === true ? "#166534" : (paymentAmountStatus.match === false ? "#991b1b" : "#475569")
+                        background: "#f0f9ff",
+                        border: "1px solid #bae6fd",
+                        color: "#0369a1",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px"
                       }}
                     >
-                      {paymentAmountStatus.match === true ? (
-                        <span>✓ Amount Matched: Receipt amount (₹{paymentAmountStatus.detected.toLocaleString("en-IN")}) matches entered amount (+1.0 Trust Score bonus will be applied)</span>
-                      ) : paymentAmountStatus.match === false ? (
-                        <span>⚠️ Amount Mismatch: Receipt shows ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}, but entered amount is ₹{parseFloat(amountLost || 0).toLocaleString("en-IN")} (-1.0 Trust Score penalty will be applied)</span>
-                      ) : (
-                        <span>ℹ️ Receipt detected: ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}</span>
-                      )}
+                      <span>🔍 Scanning receipt text via Windows OCR engine...</span>
                     </div>
                   )}
 
-                  {paymentAmountStatus?.utr && (
-                    <div
-                      style={{
-                        marginTop: "6px",
-                        padding: "6px 10px",
-                        borderRadius: "6px",
-                        fontSize: "11.5px",
-                        fontWeight: 600,
-                        background: "#eff6ff",
-                        border: "1px solid #bfdbfe",
-                        color: "#1d4ed8"
-                      }}
-                    >
-                      🛡️ Extracted UTR: {paymentAmountStatus.utr} (Permanently recorded to prevent duplicate/stolen receipt reuse across all reports)
-                    </div>
+                  {paymentAmountStatus && !paymentScanning && (
+                    <>
+                      {paymentAmountStatus.detected !== null ? (
+                        <div
+                          style={{
+                            marginTop: "10px",
+                            padding: "8px 12px",
+                            borderRadius: "8px",
+                            fontSize: "12.5px",
+                            fontWeight: 600,
+                            background: paymentAmountStatus.match === true ? "#f0fdf4" : (paymentAmountStatus.match === false ? "#fef2f2" : "#f8fafc"),
+                            border: `1px solid ${paymentAmountStatus.match === true ? "#bbf7d0" : (paymentAmountStatus.match === false ? "#fecaca" : "#e2e8f0")}`,
+                            color: paymentAmountStatus.match === true ? "#166534" : (paymentAmountStatus.match === false ? "#991b1b" : "#475569")
+                          }}
+                        >
+                          {paymentAmountStatus.match === true ? (
+                            <span>✓ Amount Matched: Receipt amount (₹{paymentAmountStatus.detected.toLocaleString("en-IN")}) matches entered amount (+1.0 Trust Score bonus applied)</span>
+                          ) : paymentAmountStatus.match === false ? (
+                            <span>⚠️ Amount Mismatch: Receipt image displays ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}, but you entered ₹{parseFloat(amountLost || 0).toLocaleString("en-IN")} (-1.0 Trust Score penalty applied)</span>
+                          ) : (
+                            <span>ℹ️ Receipt detected: ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}</span>
+                          )}
+                        </div>
+                      ) : paymentAmountStatus.noAmountFound ? (
+                        <div
+                          style={{
+                            marginTop: "10px",
+                            padding: "8px 12px",
+                            borderRadius: "8px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            background: "#f8fafc",
+                            border: "1px solid #e2e8f0",
+                            color: "#64748b"
+                          }}
+                        >
+                          ℹ️ OCR scanned receipt: No monetary amount clearly detected in image. Please ensure amount is visible.
+                        </div>
+                      ) : null}
+
+                      {paymentAmountStatus.utr && (
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            padding: "8px 10px",
+                            borderRadius: "6px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            background: paymentAmountStatus.isDuplicateUtr ? "#fef2f2" : "#eff6ff",
+                            border: `1px solid ${paymentAmountStatus.isDuplicateUtr ? "#fecaca" : "#bfdbfe"}`,
+                            color: paymentAmountStatus.isDuplicateUtr ? "#991b1b" : "#1d4ed8"
+                          }}
+                        >
+                          {paymentAmountStatus.isDuplicateUtr ? (
+                            <span>⚠️ Reused UTR Detected! UTR {paymentAmountStatus.utr} was already submitted in another report. Reused screenshot penalty (-3.0 Trust Score) will be applied.</span>
+                          ) : (
+                            <span>🛡️ Extracted UTR: {paymentAmountStatus.utr} (Verified unique bank reference, +1.5 Trust Score bonus applied)</span>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -1040,7 +1211,7 @@ export const ReportPage = () => {
                     💬 2. Call Log / Chat Proof
                   </label>
                   <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
-                    Screenshot of call history, WhatsApp / Telegram message, or SMS. If reporting a phone, call log number is verified against the reported number (+1.0 point if matched, -1.0 point if mismatched).
+                    Screenshot of call history, WhatsApp / Telegram message, or SMS. Visual OCR extracts phone or SMS header and matches against reported identifier (+1.0 point for match, -1.0 point for mismatch).
                   </p>
                   
                   {commPreview ? (
@@ -1068,7 +1239,7 @@ export const ReportPage = () => {
                     />
                   )}
 
-                  {commPhoneStatus && (
+                  {commScanning && (
                     <div
                       style={{
                         marginTop: "10px",
@@ -1076,15 +1247,37 @@ export const ReportPage = () => {
                         borderRadius: "8px",
                         fontSize: "12.5px",
                         fontWeight: 600,
-                        background: commPhoneStatus.match ? "#f0fdf4" : "#fef2f2",
-                        border: `1px solid ${commPhoneStatus.match ? "#bbf7d0" : "#fecaca"}`,
-                        color: commPhoneStatus.match ? "#166534" : "#991b1b"
+                        background: "#f0f9ff",
+                        border: "1px solid #bae6fd",
+                        color: "#0369a1",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px"
                       }}
                     >
-                      {commPhoneStatus.match ? (
-                        <span>✓ Call Log Match: Phone number ({commPhoneStatus.detected}) matches reported number (+1.0 Trust Score bonus will be applied)</span>
+                      <span>🔍 Scanning call log image text via Windows OCR engine...</span>
+                    </div>
+                  )}
+
+                  {commPhoneStatus && !commScanning && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        background: commPhoneStatus.match === true ? "#f0fdf4" : (commPhoneStatus.match === false ? "#fef2f2" : "#f8fafc"),
+                        border: `1px solid ${commPhoneStatus.match === true ? "#bbf7d0" : (commPhoneStatus.match === false ? "#fecaca" : "#e2e8f0")}`,
+                        color: commPhoneStatus.match === true ? "#166534" : (commPhoneStatus.match === false ? "#991b1b" : "#64748b")
+                      }}
+                    >
+                      {commPhoneStatus.match === true ? (
+                        <span>✓ Call Log Match: Extracted number ({commPhoneStatus.detected}) matches reported number (+1.0 Trust Score bonus applied)</span>
+                      ) : commPhoneStatus.match === false ? (
+                        <span>⚠️ Call Log Mismatch: Image displays ({commPhoneStatus.detected}), but reported identifier is ({identifierValue || "not specified"}) (-1.0 Trust Score penalty applied)</span>
                       ) : (
-                        <span>⚠️ Call Log Mismatch: Image shows ({commPhoneStatus.detected}), but reported number is ({identifierValue || "not specified"}) (-1.0 Trust Score penalty will be applied)</span>
+                        <span>ℹ️ Scanned image: {commPhoneStatus.noSenderFound ? "No clear SMS sender ID found in image." : "No clear phone number detected in image. Ensure caller details are visible."}</span>
                       )}
                     </div>
                   )}

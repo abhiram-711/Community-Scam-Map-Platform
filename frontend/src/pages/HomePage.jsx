@@ -34,7 +34,7 @@ export const HomePage = () => {
       <section style={{ textAlign: "center", padding: "48px 0 28px", maxWidth: "960px", margin: "0 auto" }}>
         <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", background: "var(--brand-light)", color: "var(--brand-hover)", padding: "6px 16px", borderRadius: "var(--radius-full)", fontSize: "13px", fontWeight: 700, marginBottom: "20px", border: "1px solid var(--brand-border)" }}>
           <span>🛡️</span>
-          <span>Privacy-First • Evidence-Based • Zero Personal Data Stored</span>
+          <span>Privacy-First • Evidence-Based </span>
         </div>
 
         <h1 style={{ fontSize: "2.8rem", fontWeight: 900, marginBottom: "16px", color: "var(--text-main)", letterSpacing: "-0.03em", lineHeight: "1.2" }}>
