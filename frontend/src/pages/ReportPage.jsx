@@ -45,6 +45,43 @@ export const ReportPage = () => {
     { id: "other", label: "Other suspicious behavior", icon: "⚠️" }
   ];
 
+  const officialAreas = [
+    { pincode: "560102", label: "HSR Layout, Bengaluru (560102)" },
+    { pincode: "560038", label: "Indiranagar, Bengaluru (560038)" },
+    { pincode: "560034", label: "Koramangala, Bengaluru (560034)" },
+    { pincode: "560066", label: "Whitefield, Bengaluru (560066)" },
+    { pincode: "560076", label: "BTM Layout, Bengaluru (560076)" },
+    { pincode: "560011", label: "Jayanagar, Bengaluru (560011)" },
+    { pincode: "560037", label: "Marathahalli, Bengaluru (560037)" },
+    { pincode: "560103", label: "Bellandur, Bengaluru (560103)" },
+    { pincode: "560100", label: "Electronic City, Bengaluru (560100)" },
+    { pincode: "560078", label: "JP Nagar, Bengaluru (560078)" },
+    { pincode: "560003", label: "Malleshwaram, Bengaluru (560003)" },
+    { pincode: "560010", label: "Rajajinagar, Bengaluru (560010)" },
+    { pincode: "560024", label: "Hebbal, Bengaluru (560024)" },
+    { pincode: "560064", label: "Yelahanka, Bengaluru (560064)" },
+    { pincode: "560070", label: "Banashankari, Bengaluru (560070)" },
+    { pincode: "400050", label: "Bandra West, Mumbai (400050)" },
+    { pincode: "110016", label: "Hauz Khas, Delhi (110016)" },
+    { pincode: "500081", label: "Madhapur, Hyderabad (500081)" },
+    { pincode: "600020", label: "Adyar, Chennai (600020)" },
+    { pincode: "411014", label: "Viman Nagar, Pune (411014)" },
+    { pincode: "700091", label: "Salt Lake Sector V, Kolkata (700091)" },
+    { pincode: "380015", label: "Satellite, Ahmedabad (380015)" },
+    { pincode: "302017", label: "Malviya Nagar, Jaipur (302017)" },
+    { pincode: "226010", label: "Gomti Nagar, Lucknow (226010)" },
+    { pincode: "682030", label: "Kakkanad, Kochi (682030)" }
+  ];
+
+  const handleAreaSelect = (selectedPin) => {
+    const areaMatch = officialAreas.find((a) => a.pincode === selectedPin);
+    if (areaMatch) {
+      setPincode(selectedPin);
+      setDetectedLocality(areaMatch.label.split(" (")[0]);
+      setLocationStatus("granted");
+    }
+  };
+
   const contactChannels = [
     "Phone call",
     "SMS or WhatsApp",
@@ -148,13 +185,24 @@ export const ReportPage = () => {
 
     setLocationStatus("detecting");
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude } = position.coords;
-        let resolvedPincode = null;
-        let resolvedLocality = null;
+    const onPositionSuccess = async (position) => {
+      const { latitude, longitude } = position.coords;
+      let resolvedPincode = null;
+      let resolvedLocality = null;
 
-        // Try OpenStreetMap Nominatim reverse geocoding
+      // 1. Fast local resolution via Backend detectArea (Appendix B 25 official areas)
+      try {
+        const nearest = await api.detectArea(latitude, longitude);
+        if (nearest && nearest.pincode) {
+          resolvedPincode = nearest.pincode;
+          resolvedLocality = `${nearest.area}, ${nearest.city}`;
+        }
+      } catch (err) {
+        console.warn("Backend detectArea failed, trying Nominatim", err);
+      }
+
+      // 2. Fallback to OpenStreetMap Nominatim reverse geocoding if needed
+      if (!resolvedPincode) {
         try {
           const resp = await fetch(
             `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`,
@@ -171,41 +219,48 @@ export const ReportPage = () => {
             }
           }
         } catch (err) {
-          console.warn("Nominatim reverse lookup unavailable, falling back to local database", err);
+          console.warn("Nominatim reverse lookup unavailable", err);
         }
+      }
 
-        // Fallback to backend API anchored area
-        if (!resolvedPincode) {
-          try {
-            const nearest = await api.detectArea(latitude, longitude);
-            if (nearest && nearest.pincode) {
-              resolvedPincode = nearest.pincode;
-              resolvedLocality = `${nearest.area}, ${nearest.city}`;
-            }
-          } catch (err) {
-            console.warn("Backend detectArea failed", err);
-          }
-        }
-
-        if (resolvedPincode) {
-          setPincode(resolvedPincode);
-          setDetectedLocality(resolvedLocality || `Area PIN ${resolvedPincode}`);
-          setLocationStatus("granted");
-        } else {
-          setPincode(activePincode || "560102");
-          setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
-          setLocationStatus("granted");
-        }
-      },
-      (err) => {
-        console.warn("Geolocation permission error/denied:", err.message);
-        setLocationStatus("denied");
+      if (resolvedPincode) {
+        setPincode(resolvedPincode);
+        setDetectedLocality(resolvedLocality || `Area PIN ${resolvedPincode}`);
+        setLocationStatus("granted");
+      } else {
         setPincode(activePincode || "560102");
         setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
-      },
+        setLocationStatus("granted");
+      }
+    };
+
+    const onPositionError = (err) => {
+      // If high accuracy timed out on desktop, retry with network/Wi-Fi positioning
+      if (err.code === 3 /* TIMEOUT */ || err.code === 2 /* POSITION_UNAVAILABLE */) {
+        navigator.geolocation.getCurrentPosition(
+          onPositionSuccess,
+          () => {
+            setLocationStatus("denied");
+            setPincode(activePincode || "560102");
+            setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
+          },
+          { enableHighAccuracy: false, timeout: 5000, maximumAge: 120000 }
+        );
+        return;
+      }
+
+      console.warn("Geolocation permission error/denied:", err.message);
+      setLocationStatus("denied");
+      setPincode(activePincode || "560102");
+      setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      onPositionSuccess,
+      onPositionError,
       {
         enableHighAccuracy: true,
-        timeout: 8000,
+        timeout: 6000,
         maximumAge: 60000
       }
     );
@@ -709,7 +764,7 @@ export const ReportPage = () => {
 
             {/* Step 5: Area PIN Code (Fixed via Location Permission) */}
             <div className="form-group">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "6px" }}>
                 <label className="form-label" style={{ margin: 0 }}>
                   <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>5.</span>
                   {t("fieldPincodeFixed") || "Area PIN Code (Fixed via Location Permission)"}
@@ -727,50 +782,91 @@ export const ReportPage = () => {
                     gap: "4px"
                   }}
                 >
-                  🔒 {locationStatus === "granted" ? "Location Verified & Fixed" : "Fixed Default Area"}
+                  🔒 {locationStatus === "granted" ? "Location Verified & Fixed" : "Fixed Area PIN"}
                 </span>
               </div>
 
-              <div style={{ position: "relative" }}>
-                <input
-                  type="text"
-                  maxLength={6}
-                  className="form-input"
-                  value={pincode}
-                  readOnly
-                  disabled
+              {/* Input + Prominent Location Access Button */}
+              <div style={{ display: "flex", gap: "10px", alignItems: "stretch", flexWrap: "wrap" }}>
+                <div style={{ position: "relative", flex: "1 1 200px" }}>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    className="form-input"
+                    value={pincode}
+                    readOnly
+                    disabled
+                    style={{
+                      backgroundColor: "var(--bg-subtle)",
+                      cursor: "not-allowed",
+                      fontWeight: 800,
+                      fontSize: "16px",
+                      letterSpacing: "1px",
+                      color: "var(--text-main)",
+                      paddingRight: "42px",
+                      border: locationStatus === "granted" ? "1.5px solid #86efac" : "1px solid var(--border-color)",
+                      height: "46px"
+                    }}
+                    required
+                  />
+                  <span
+                    style={{
+                      position: "absolute",
+                      right: "14px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      fontSize: "16px",
+                      cursor: "not-allowed",
+                      userSelect: "none"
+                    }}
+                    title="Fixed from location permission - cannot be manually changed"
+                  >
+                    🔒
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={requestLocation}
+                  disabled={locationStatus === "detecting"}
+                  className="btn"
                   style={{
-                    backgroundColor: "var(--bg-subtle)",
-                    cursor: "not-allowed",
-                    fontWeight: 800,
-                    fontSize: "16px",
-                    letterSpacing: "1px",
-                    color: "var(--text-main)",
-                    paddingRight: "42px",
-                    border: locationStatus === "granted" ? "1.5px solid #86efac" : "1px solid var(--border-color)"
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "0 18px",
+                    height: "46px",
+                    fontSize: "13.5px",
+                    fontWeight: 700,
+                    cursor: locationStatus === "detecting" ? "wait" : "pointer",
+                    background: locationStatus === "granted" ? "#f0fdf4" : "var(--brand-primary)",
+                    border: locationStatus === "granted" ? "1.5px solid #86efac" : "none",
+                    color: locationStatus === "granted" ? "#166534" : "#ffffff",
+                    borderRadius: "8px",
+                    boxShadow: "var(--shadow-sm)"
                   }}
-                  required
-                />
-                <span
-                  style={{
-                    position: "absolute",
-                    right: "14px",
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    fontSize: "16px",
-                    cursor: "not-allowed",
-                    userSelect: "none"
-                  }}
-                  title="Fixed from location permission - cannot be manually changed"
                 >
-                  🔒
-                </span>
+                  {locationStatus === "detecting" ? (
+                    <>
+                      <span style={{ width: "14px", height: "14px", border: "2px solid #ffffff", borderTopColor: "transparent", borderRadius: "50%", display: "inline-block", animation: "spin 1s linear infinite" }} />
+                      <span>Detecting Location...</span>
+                    </>
+                  ) : locationStatus === "granted" ? (
+                    <>
+                      <span>📍 Re-detect Location</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>📍 Detect My Location</span>
+                    </>
+                  )}
+                </button>
               </div>
 
               {/* Location Status & Privacy Notice */}
               <div
                 style={{
-                  marginTop: "8px",
+                  marginTop: "10px",
                   padding: "10px 14px",
                   background: locationStatus === "granted" ? "#f0fdf4" : "var(--bg-subtle)",
                   borderRadius: "8px",
@@ -783,50 +879,52 @@ export const ReportPage = () => {
                     {locationStatus === "detecting" && (
                       <>
                         <span style={{ width: "12px", height: "12px", border: "2px solid #94a3b8", borderTopColor: "var(--brand-primary)", borderRadius: "50%", display: "inline-block", animation: "spin 1s linear infinite" }} />
-                        {t("locDetecting") || "Requesting location permission to fix your area PIN..."}
+                        {t("locDetecting") || "Requesting device location permission to fix area PIN..."}
                       </>
                     )}
                     {locationStatus === "granted" && (
                       <>
                         <span>📍</span>
-                        <span>{detectedLocality} (PIN: {pincode}) — Fixed</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Verified & Locked</span>
                       </>
                     )}
                     {locationStatus === "denied" && (
                       <>
                         <span>ℹ️</span>
-                        <span>{detectedLocality} (PIN: {pincode}) — Location access denied, default area fixed</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Location permission denied or unavailable, fallback fixed</span>
                       </>
                     )}
                     {locationStatus === "unsupported" && (
                       <>
                         <span>ℹ️</span>
-                        <span>{detectedLocality} (PIN: {pincode}) — Default area fixed</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Geolocation unsupported, fallback fixed</span>
                       </>
                     )}
                   </span>
-
-                  {locationStatus !== "detecting" && (
-                    <button
-                      type="button"
-                      onClick={requestLocation}
-                      style={{
-                        background: "transparent",
-                        border: "1px solid var(--border-color)",
-                        borderRadius: "6px",
-                        padding: "2px 8px",
-                        fontSize: "11.5px",
-                        fontWeight: 600,
-                        color: "var(--brand-primary)",
-                        cursor: "pointer"
-                      }}
-                    >
-                      🔄 Re-detect
-                    </button>
-                  )}
                 </div>
 
-                <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
+                {/* If location permission was blocked or desktop has no GPS, show clean official area picker */}
+                {locationStatus !== "granted" && locationStatus !== "detecting" && (
+                  <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px dashed var(--border-color)" }}>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                      💡 If device GPS is disabled, select your community area from the official 25 areas to fix your PIN:
+                    </div>
+                    <select
+                      className="form-select"
+                      style={{ fontSize: "12.5px", padding: "6px 10px", height: "36px", maxWidth: "360px" }}
+                      value={pincode}
+                      onChange={(e) => handleAreaSelect(e.target.value)}
+                    >
+                      {officialAreas.map((area) => (
+                        <option key={area.pincode} value={area.pincode}>
+                          {area.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "6px" }}>
                   {t("locPrivacy") || "Privacy Guarantee: Only the 6-digit area PIN is recorded. Exact GPS coordinates or personal address are never collected or stored."}
                 </div>
               </div>
