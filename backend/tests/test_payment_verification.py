@@ -75,7 +75,7 @@ def test_payment_amount_mismatch_penalty(test_db):
 
 def test_fresh_utr_bonus(test_db):
     """
-    Test that a valid, fresh 12-digit UTR gives +2.0 bonus.
+    Test that a valid, fresh 12-digit UTR gives +1.5 bonus.
     """
     engine = TrustEngine()
     test_target = "+919666600003"
@@ -93,8 +93,14 @@ def test_fresh_utr_bonus(test_db):
     )
 
     assert res["extracted_utr"] == fresh_utr
-    assert any("+2.0: Valid unique 12-digit UTR confirmed and recorded" in item for item in res["score_breakdown"])
-    assert res["trust_score"] >= 6.5
+    assert any("+1.5: Valid unique 12-digit UTR confirmed and recorded" in item for item in res["score_breakdown"])
+    # Score components:
+    # +2.5 (Screenshot present)
+    # +1.0 (Amount match)
+    # +1.0 (Consistent payment amount > 0)
+    # +1.5 (Valid fresh UTR)
+    # Total = 6.0
+    assert res["trust_score"] == 6.0
 
 def test_stolen_reused_utr_reduction_across_all_categories(test_db):
     """

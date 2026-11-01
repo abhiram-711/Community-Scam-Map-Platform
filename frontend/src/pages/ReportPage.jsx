@@ -955,7 +955,7 @@ export const ReportPage = () => {
                 📸 Attach Screenshots for Evidence Verification (Optional)
               </div>
               <p style={{ fontSize: "13.5px", color: "var(--text-muted)", marginBottom: "16px" }}>
-                Screenshots provide strong corroboration across all reporting sections. The trust engine automatically cross-checks payment amounts (+1.0 for match, -1.0 for mismatch), verifies 12-digit UPI UTR numbers (+2.0 if valid), and penalizes duplicate receipt reuse (-3.0) to prevent false or recycled complaints.
+                Screenshots provide strong corroboration across all reporting sections. The trust engine automatically cross-checks payment amounts (+1.0 for match, -1.0 for mismatch), verifies 12-digit UPI UTR numbers (+1.5 if valid), and penalizes duplicate receipt reuse (-3.0) to prevent false or recycled complaints.
               </p>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>

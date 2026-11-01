@@ -308,8 +308,8 @@ class TrustEngine:
                 score -= 3.0
                 breakdown.append(f"-3.0: Reused UTR ({extracted_utr}) already registered in earlier report {prior_utr_report.report_id} (duplicate receipt reuse detected)")
             else:
-                score += 2.0
-                breakdown.append("+2.0: Valid unique 12-digit UTR confirmed and recorded")
+                score += 1.5
+                breakdown.append("+1.5: Valid unique 12-digit UTR confirmed and recorded")
         elif extracted_utr and not re.match(r"^[0-9]{12}$", extracted_utr):
             score -= 2.5
             breakdown.append("-2.5: Invalid UTR format")
