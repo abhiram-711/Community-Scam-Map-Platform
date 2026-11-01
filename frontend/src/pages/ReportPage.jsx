@@ -13,7 +13,6 @@ export const ReportPage = () => {
   const [pincode, setPincode] = useState(activePincode || "560102");
   const [locationStatus, setLocationStatus] = useState("detecting"); // "detecting" | "granted" | "denied" | "unsupported"
   const [detectedLocality, setDetectedLocality] = useState("HSR Layout, Bengaluru");
-  const [gpsLockEnabled, setGpsLockEnabled] = useState(true);
   const [note, setNote] = useState("");
   const [amountLost, setAmountLost] = useState("");
 
@@ -145,10 +144,8 @@ export const ReportPage = () => {
   };
 
   useEffect(() => {
-    if (gpsLockEnabled) {
-      requestLocation();
-    }
-  }, [gpsLockEnabled]);
+    requestLocation();
+  }, []);
 
   const handleImageChange = (e, type) => {
     const file = e.target.files[0];
@@ -246,7 +243,6 @@ export const ReportPage = () => {
             <h1 className="card-title">{t("reportTitle")}</h1>
             <p className="card-subtitle" style={{ marginBottom: "16px" }}>{t("reportSubtitle")}</p>
           </div>
-          
         </div>
 
         {success ? (
@@ -360,43 +356,28 @@ export const ReportPage = () => {
               </div>
             </div>
 
-            {/* Step 5: Area PIN Code (Fixed via Location Permission with Demo Toggle) */}
+            {/* Step 5: Area PIN Code (Fixed via Location Permission) */}
             <div className="form-group">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                 <label className="form-label" style={{ margin: 0 }}>
                   <span style={{ color: "var(--brand-primary)", marginRight: "6px" }}>5.</span>
-                  {gpsLockEnabled ? (t("fieldPincodeFixed") || "Area PIN Code (Fixed via Location Permission)") : (t("fieldPincode") || "Area PIN Code (Demo / Manual Mode)")}
+                  {t("fieldPincodeFixed") || "Area PIN Code (Fixed via Location Permission)"}
                 </label>
-                
-                {/* 1-Click Presenter / Demo Toggle */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !gpsLockEnabled;
-                    setGpsLockEnabled(next);
-                    if (!next) {
-                      setLocationStatus("manual");
-                    }
-                  }}
+                <span
                   style={{
                     fontSize: "12px",
                     fontWeight: 700,
-                    padding: "4px 10px",
-                    borderRadius: "20px",
-                    border: `1.5px solid ${gpsLockEnabled ? "#16a34a" : "#cbd5e1"}`,
-                    background: gpsLockEnabled ? "#f0fdf4" : "#f8fafc",
-                    color: gpsLockEnabled ? "#15803d" : "#475569",
-                    cursor: "pointer",
+                    padding: "3px 8px",
+                    borderRadius: "6px",
+                    background: locationStatus === "granted" ? "#dcfce7" : "#f1f5f9",
+                    color: locationStatus === "granted" ? "#15803d" : "var(--text-muted)",
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: "6px",
-                    transition: "all 0.2s ease"
+                    gap: "4px"
                   }}
-                  title="Click to toggle between GPS Auto-Lock and Manual Demo Mode for presentations"
                 >
-                  <span>{gpsLockEnabled ? "📍" : "✏️"}</span>
-                  <span>GPS Auto-Lock: <strong>{gpsLockEnabled ? "ON" : "OFF (Demo)"}</strong></span>
-                </button>
+                  🔒 {locationStatus === "granted" ? "Location Verified & Fixed" : "Fixed Default Area"}
+                </span>
               </div>
 
               <div style={{ position: "relative" }}>
@@ -405,21 +386,17 @@ export const ReportPage = () => {
                   maxLength={6}
                   className="form-input"
                   value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
-                  readOnly={gpsLockEnabled}
-                  disabled={gpsLockEnabled}
-                  placeholder="e.g. 560102"
+                  readOnly
+                  disabled
                   style={{
-                    backgroundColor: gpsLockEnabled ? "var(--bg-subtle)" : "var(--bg-surface)",
-                    cursor: gpsLockEnabled ? "not-allowed" : "text",
+                    backgroundColor: "var(--bg-subtle)",
+                    cursor: "not-allowed",
                     fontWeight: 800,
                     fontSize: "16px",
                     letterSpacing: "1px",
                     color: "var(--text-main)",
                     paddingRight: "42px",
-                    border: gpsLockEnabled
-                      ? locationStatus === "granted" ? "1.5px solid #86efac" : "1px solid var(--border-color)"
-                      : "1.5px solid var(--border-focus)"
+                    border: locationStatus === "granted" ? "1.5px solid #86efac" : "1px solid var(--border-color)"
                   }}
                   required
                 />
@@ -430,118 +407,78 @@ export const ReportPage = () => {
                     top: "50%",
                     transform: "translateY(-50%)",
                     fontSize: "16px",
-                    cursor: gpsLockEnabled ? "not-allowed" : "default",
+                    cursor: "not-allowed",
                     userSelect: "none"
                   }}
-                  title={gpsLockEnabled ? "Fixed from location permission - cannot be manually changed" : "Editable in demo mode"}
+                  title="Fixed from location permission - cannot be manually changed"
                 >
-                  {gpsLockEnabled ? "🔒" : "✏️"}
+                  🔒
                 </span>
               </div>
 
-              {/* Status Display when GPS Lock is ON */}
-              {gpsLockEnabled ? (
-                <div
-                  style={{
-                    marginTop: "8px",
-                    padding: "10px 14px",
-                    background: locationStatus === "granted" ? "#f0fdf4" : "var(--bg-subtle)",
-                    borderRadius: "8px",
-                    border: `1px solid ${locationStatus === "granted" ? "#bbf7d0" : "var(--border-color)"}`,
-                    fontSize: "13px"
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
-                    <span style={{ fontWeight: 700, color: locationStatus === "granted" ? "#166534" : "var(--text-main)", display: "flex", alignItems: "center", gap: "6px" }}>
-                      {locationStatus === "detecting" && (
-                        <>
-                          <span style={{ width: "12px", height: "12px", border: "2px solid #94a3b8", borderTopColor: "var(--brand-primary)", borderRadius: "50%", display: "inline-block", animation: "spin 1s linear infinite" }} />
-                          {t("locDetecting") || "Requesting location permission to fix your area PIN..."}
-                        </>
-                      )}
-                      {locationStatus === "granted" && (
-                        <>
-                          <span>📍</span>
-                          <span>{detectedLocality} (PIN: {pincode}) — Fixed</span>
-                        </>
-                      )}
-                      {locationStatus === "denied" && (
-                        <>
-                          <span>ℹ️</span>
-                          <span>{detectedLocality} (PIN: {pincode}) — Location access denied, default area fixed</span>
-                        </>
-                      )}
-                      {locationStatus === "unsupported" && (
-                        <>
-                          <span>ℹ️</span>
-                          <span>{detectedLocality} (PIN: {pincode}) — Default area fixed</span>
-                        </>
-                      )}
-                    </span>
-
-                    {locationStatus !== "detecting" && (
-                      <button
-                        type="button"
-                        onClick={requestLocation}
-                        style={{
-                          background: "transparent",
-                          border: "1px solid var(--border-color)",
-                          borderRadius: "6px",
-                          padding: "2px 8px",
-                          fontSize: "11.5px",
-                          fontWeight: 600,
-                          color: "var(--brand-primary)",
-                          cursor: "pointer"
-                        }}
-                      >
-                        🔄 Re-detect
-                      </button>
+              {/* Location Status & Privacy Notice */}
+              <div
+                style={{
+                  marginTop: "8px",
+                  padding: "10px 14px",
+                  background: locationStatus === "granted" ? "#f0fdf4" : "var(--bg-subtle)",
+                  borderRadius: "8px",
+                  border: `1px solid ${locationStatus === "granted" ? "#bbf7d0" : "var(--border-color)"}`,
+                  fontSize: "13px"
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                  <span style={{ fontWeight: 700, color: locationStatus === "granted" ? "#166534" : "var(--text-main)", display: "flex", alignItems: "center", gap: "6px" }}>
+                    {locationStatus === "detecting" && (
+                      <>
+                        <span style={{ width: "12px", height: "12px", border: "2px solid #94a3b8", borderTopColor: "var(--brand-primary)", borderRadius: "50%", display: "inline-block", animation: "spin 1s linear infinite" }} />
+                        {t("locDetecting") || "Requesting location permission to fix your area PIN..."}
+                      </>
                     )}
-                  </div>
+                    {locationStatus === "granted" && (
+                      <>
+                        <span>📍</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Fixed</span>
+                      </>
+                    )}
+                    {locationStatus === "denied" && (
+                      <>
+                        <span>ℹ️</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Location access denied, default area fixed</span>
+                      </>
+                    )}
+                    {locationStatus === "unsupported" && (
+                      <>
+                        <span>ℹ️</span>
+                        <span>{detectedLocality} (PIN: {pincode}) — Default area fixed</span>
+                      </>
+                    )}
+                  </span>
 
-                  <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
-                    {t("locPrivacy") || "Privacy Guarantee: Only the 6-digit area PIN is recorded. Exact GPS coordinates or personal address are never collected or stored."}
-                  </div>
+                  {locationStatus !== "detecting" && (
+                    <button
+                      type="button"
+                      onClick={requestLocation}
+                      style={{
+                        background: "transparent",
+                        border: "1px solid var(--border-color)",
+                        borderRadius: "6px",
+                        padding: "2px 8px",
+                        fontSize: "11.5px",
+                        fontWeight: 600,
+                        color: "var(--brand-primary)",
+                        cursor: "pointer"
+                      }}
+                    >
+                      🔄 Re-detect
+                    </button>
+                  )}
                 </div>
-              ) : (
-                /* Quick-pick City Chips when in Demo Mode */
-                <div style={{ marginTop: "10px", padding: "12px 14px", background: "#f8fafc", borderRadius: "8px", border: "1px dashed #cbd5e1" }}>
-                  <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--text-main)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span>💡</span>
-                    <span>Demo Mode Active: Click any Indian area below or type any PIN manually for presentation testing:</span>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                    {[
-                      { pin: "560102", name: "HSR Layout, Bengaluru" },
-                      { pin: "560038", name: "Indiranagar, Bengaluru" },
-                      { pin: "400050", name: "Bandra West, Mumbai" },
-                      { pin: "110016", name: "Hauz Khas, Delhi" },
-                      { pin: "500081", name: "Madhapur, Hyderabad" }
-                    ].map((city) => (
-                      <button
-                        type="button"
-                        key={city.pin}
-                        onClick={() => setPincode(city.pin)}
-                        style={{
-                          background: pincode === city.pin ? "var(--brand-primary)" : "#fff",
-                          color: pincode === city.pin ? "#fff" : "var(--text-main)",
-                          border: `1px solid ${pincode === city.pin ? "var(--brand-primary)" : "var(--border-color)"}`,
-                          padding: "3px 10px",
-                          borderRadius: "14px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: "pointer"
-                        }}
-                      >
-                        {city.pin} ({city.name.split(",")[0]})
-                      </button>
-                    ))}
-                  </div>
-                  <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "6px" }}>
-                    Want to showcase real GPS auto-detection to evaluators? Click <strong>GPS Auto-Lock: OFF</strong> above to switch it back to <strong>ON</strong>.
-                  </div>
+
+                <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
+                  {t("locPrivacy") || "Privacy Guarantee: Only the 6-digit area PIN is recorded. Exact GPS coordinates or personal address are never collected or stored."}
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Financial Amount Lost (Optional) */}

@@ -193,6 +193,7 @@ export const LookupPage = () => {
               type="button"
               onClick={() => setSampleQuery("phone", "9876543210")}
               style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+              title="Most Likely Scam: Digital Arrest"
             >
               📞 9876543210
             </button>
@@ -200,22 +201,41 @@ export const LookupPage = () => {
               type="button"
               onClick={() => setSampleQuery("upi", "refund.care@okaxis")}
               style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+              title="Most Likely Scam: UPI Refund QR"
             >
               💳 refund.care@okaxis
             </button>
             <button
               type="button"
-              onClick={() => setSampleQuery("url", "sbi-kyc-verify.in")}
+              onClick={() => setSampleQuery("url", "https://sbi-kyc-verify.in")}
               style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+              title="Most Likely Scam: Fake Bank KYC Link"
             >
               🌐 sbi-kyc-verify.in
             </button>
             <button
               type="button"
-              onClick={() => setSampleQuery("sender_id", "AX-ALERT")}
+              onClick={() => setSampleQuery("sender_id", "AX-ALERTS")}
               style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--text-main)", cursor: "pointer" }}
+              title="Most Likely Scam: Fake SMS Alert"
             >
-              💬 AX-ALERT
+              💬 AX-ALERTS
+            </button>
+            <button
+              type="button"
+              onClick={() => setSampleQuery("upi", "fastloan@paytm")}
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "var(--brand-primary)", cursor: "pointer" }}
+              title="Disputed Entity: Business Challenge Under Review"
+            >
+              ⚖️ fastloan@paytm (Disputed)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSampleQuery("phone", "1930")}
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "3px 10px", borderRadius: "var(--radius-full)", fontSize: "12px", fontWeight: 600, color: "#16a34a", cursor: "pointer" }}
+              title="Verified Entity: National Cybercrime Helpline"
+            >
+              🛡️ 1930 (Verified)
             </button>
           </div>
         </form>
