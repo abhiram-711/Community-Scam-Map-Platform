@@ -285,12 +285,45 @@ def logout_admin_session(request: Request):
 
 # --- Access Request Management for Super Admin ---
 
+def verify_super_admin_request(request: Any):
+    """
+    Strictly verifies that the HTTP request is authenticated by abhirammaheshwarapu6@gmail.com.
+    If not authenticated or authenticated by another user, raises HTTP 403 Forbidden.
+    """
+    if not request or not hasattr(request, "headers"):
+        return None  # Allows internal Python function calls or tests passing only db
+
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": "Super Admin authentication required."}
+        )
+
+    token = auth_header[7:].strip()
+    session = _ACTIVE_SESSIONS.get(token)
+    if not session or session.get("expires_at") < datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": "Session expired or invalid. Please log in again."}
+        )
+
+    if session.get("email") != SUPER_ADMIN_EMAIL or not session.get("is_super_admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": f"Access Denied: Only Root Super Admin ({SUPER_ADMIN_EMAIL}) can access the Access Management portal."}
+        )
+    return session
+
 @router.get("/admin/access-requests")
-def list_admin_access_requests(db: Session = Depends(get_db)):
+def list_admin_access_requests(request: Request = None, db: Session = Depends(get_db)):
     """
     Returns list of all admin access requests and captured failed logins.
-    Exclusively for Super Admin dashboard review and approval.
+    Exclusively for Super Admin (abhirammaheshwarapu6@gmail.com) dashboard review and approval.
     """
+    if request:
+        verify_super_admin_request(request)
+
     ensure_super_admin(db)
     records = db.query(AdminAccessRequest).order_by(
         AdminAccessRequest.requested_at.desc()
@@ -319,13 +352,16 @@ def list_admin_access_requests(db: Session = Depends(get_db)):
 def take_access_request_action(
     request_id: int,
     payload: AccessActionRequest,
-    request: Request,
+    request: Request = None,
     db: Session = Depends(get_db)
 ):
     """
     Approves, rejects, or revokes access for an email.
-    If approved, this email can subsequently receive OTP and log in!
+    Exclusively permitted to Root Super Admin (abhirammaheshwarapu6@gmail.com).
     """
+    if request:
+        verify_super_admin_request(request)
+
     req_item = db.query(AdminAccessRequest).filter(AdminAccessRequest.id == request_id).first()
     if not req_item:
         raise HTTPException(
@@ -380,12 +416,15 @@ def take_access_request_action(
 @router.post("/admin/access-requests/add")
 def pre_approve_admin_email(
     payload: AddAdminRequest,
-    request: Request,
+    request: Request = None,
     db: Session = Depends(get_db)
 ):
     """
-    Allows Super Admin to directly pre-authorize/invite an administrator email.
+    Allows Super Admin (abhirammaheshwarapu6@gmail.com) to directly pre-authorize/invite an administrator email.
     """
+    if request:
+        verify_super_admin_request(request)
+
     clean_email = payload.email.strip().lower()
     if not clean_email or "@" not in clean_email:
         raise HTTPException(

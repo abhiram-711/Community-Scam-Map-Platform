@@ -114,7 +114,7 @@ def test_super_admin_approves_unauthorized_user(setup_clean_db):
     admin_req = make_auth_request(admin_token)
 
     # Super admin lists requests
-    requests_list = list_admin_access_requests(db)
+    requests_list = list_admin_access_requests(admin_req, db)
     target_req = next((r for r in requests_list["requests"] if r["email"] == user_email), None)
     assert target_req is not None
     assert target_req["status"] == "pending"
@@ -189,7 +189,7 @@ def test_reject_and_revoke_access(setup_clean_db):
     admin_req = make_auth_request(admin_v["token"])
 
     # Reject request
-    reqs = list_admin_access_requests(db)["requests"]
+    reqs = list_admin_access_requests(admin_req, db)["requests"]
     target = next(r for r in reqs if r["email"] == user_email)
     reject_res = take_access_request_action(target["id"], AccessActionRequest(action="reject"), admin_req, db)
     assert reject_res["status"] == "rejected"
@@ -208,4 +208,45 @@ def test_reject_and_revoke_access(setup_clean_db):
     with pytest.raises(HTTPException) as exc2:
         send_admin_otp(SendOTPRequest(email=user_email), db)
     assert exc2.value.status_code == 403
+
+def test_non_super_admin_forbidden_from_access_management(setup_clean_db):
+    """
+    Strictly verifies that ONLY abhirammaheshwarapu6@gmail.com can access the
+    access management endpoints. Any other approved moderator receives 403 Forbidden.
+    """
+    db = setup_clean_db
+    mod_email = "approved_moderator@gmail.com"
+
+    # 1. Super admin pre-approves moderator
+    admin_send = send_admin_otp(SendOTPRequest(email=SUPER_ADMIN_EMAIL), db)
+    admin_v = verify_admin_otp(VerifyOTPRequest(email=SUPER_ADMIN_EMAIL, otp=admin_send["dev_otp"]), db)
+    admin_req = make_auth_request(admin_v["token"])
+    pre_approve_admin_email(AddAdminRequest(email=mod_email, role="moderator"), admin_req, db)
+
+    # 2. Moderator logs in with OTP
+    mod_send = send_admin_otp(SendOTPRequest(email=mod_email), db)
+    mod_v = verify_admin_otp(VerifyOTPRequest(email=mod_email, otp=mod_send["dev_otp"]), db)
+    assert mod_v["is_super_admin"] is False
+    mod_req = make_auth_request(mod_v["token"])
+
+    # 3. Moderator tries to access list_admin_access_requests -> 403 Forbidden
+    with pytest.raises(HTTPException) as exc1:
+        list_admin_access_requests(mod_req, db)
+    assert exc1.value.status_code == 403
+    assert SUPER_ADMIN_EMAIL in exc1.value.detail["error"]
+
+    # 4. Moderator tries to perform an action on access requests -> 403 Forbidden
+    with pytest.raises(HTTPException) as exc2:
+        take_access_request_action(1, AccessActionRequest(action="approve"), mod_req, db)
+    assert exc2.value.status_code == 403
+
+    # 5. Moderator tries to pre-approve another user -> 403 Forbidden
+    with pytest.raises(HTTPException) as exc3:
+        pre_approve_admin_email(AddAdminRequest(email="sneaky@gmail.com"), mod_req, db)
+    assert exc3.value.status_code == 403
+
+    # 6. Super Admin can access list_admin_access_requests without error
+    super_admin_view = list_admin_access_requests(admin_req, db)
+    assert super_admin_view["total"] >= 1
+
 

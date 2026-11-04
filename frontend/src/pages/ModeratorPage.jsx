@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../api/client";
 
+const SUPER_ADMIN_EMAIL = "abhirammaheshwarapu6@gmail.com";
+
 export const ModeratorPage = () => {
   const [adminEmail, setAdminEmail] = useState(() => sessionStorage.getItem("scammap_mod_email") || "");
   const [authenticated, setAuthenticated] = useState(() => Boolean(sessionStorage.getItem("scammap_mod_token")));
@@ -28,6 +30,16 @@ export const ModeratorPage = () => {
   const [inviteEmail, setInviteEmail] = useState("");
   const [accessActionMsg, setAccessActionMsg] = useState(null);
 
+  // Strictly check if current user is Root Super Admin
+  const isSuperAdmin = adminEmail.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+
+  // Protect Access Management: Non-super admins can NEVER access this tab
+  useEffect(() => {
+    if (!isSuperAdmin && activeTab === "access") {
+      setActiveTab("reports");
+    }
+  }, [isSuperAdmin, activeTab]);
+
   useEffect(() => {
     const token = sessionStorage.getItem("scammap_mod_token");
     if (token) {
@@ -35,15 +47,17 @@ export const ModeratorPage = () => {
         if (res?.authenticated) {
           setAuthenticated(true);
           setAdminEmail(res.email);
-          loadDashboard();
+          loadDashboard(res.email);
         } else {
           sessionStorage.removeItem("scammap_mod_token");
           sessionStorage.removeItem("scammap_mod_email");
           setAuthenticated(false);
         }
       }).catch(() => {
+        const savedEmail = sessionStorage.getItem("scammap_mod_email") || "";
         setAuthenticated(true);
-        loadDashboard();
+        setAdminEmail(savedEmail);
+        loadDashboard(savedEmail);
       });
     }
   }, []);
@@ -58,19 +72,32 @@ export const ModeratorPage = () => {
     return () => clearInterval(interval);
   }, [otpStep, timer]);
 
-  const loadDashboard = async () => {
+  const loadDashboard = async (overrideEmail = null) => {
     setLoading(true);
     try {
-      const [statsData, repData, chalData, accessData] = await Promise.all([
+      const currentEmail = (overrideEmail || adminEmail || sessionStorage.getItem("scammap_mod_email") || "").trim().toLowerCase();
+      const userIsSuper = currentEmail === SUPER_ADMIN_EMAIL;
+
+      const promises = [
         api.getModeratorStats(),
         api.getModeratorReports(),
-        api.getModeratorChallenges(),
-        api.getAdminAccessRequests().catch(() => ({ requests: [] }))
-      ]);
-      setStats(statsData);
-      setReports(repData.reports || []);
-      setChallenges(chalData || []);
-      setAccessRequests(accessData.requests || []);
+        api.getModeratorChallenges()
+      ];
+
+      // Access requests are exclusively fetched if logged in as abhirammaheshwarapu6@gmail.com
+      if (userIsSuper) {
+        promises.push(api.getAdminAccessRequests().catch(() => ({ requests: [] })));
+      }
+
+      const results = await Promise.all(promises);
+      setStats(results[0]);
+      setReports(results[1].reports || []);
+      setChallenges(results[2] || []);
+      if (userIsSuper && results[3]) {
+        setAccessRequests(results[3].requests || []);
+      } else {
+        setAccessRequests([]);
+      }
     } catch (err) {
       console.error("Moderator load error:", err);
     } finally {
@@ -121,9 +148,10 @@ export const ModeratorPage = () => {
       const res = await api.verifyAdminOtp(adminEmail.trim().toLowerCase(), cleanOtp);
       sessionStorage.setItem("scammap_mod_token", res.token);
       sessionStorage.setItem("scammap_mod_email", res.email);
+      setAdminEmail(res.email);
       setAuthenticated(true);
       setAuthSuccess("✓ Identity verified! Loading Console...");
-      loadDashboard();
+      loadDashboard(res.email);
     } catch (err) {
       setAuthError(err.message || "Invalid or expired verification code.");
     } finally {
@@ -140,6 +168,8 @@ export const ModeratorPage = () => {
     sessionStorage.removeItem("scammap_mod_token");
     sessionStorage.removeItem("scammap_mod_email");
     setAuthenticated(false);
+    setAdminEmail("");
+    setActiveTab("reports");
     setOtpStep(1);
     setOtpValue("");
     setDevOtpNotice(null);
@@ -370,7 +400,12 @@ export const ModeratorPage = () => {
                 <span>●</span> ACTIVE SESSION
               </span>
             </div>
-            <p className="card-subtitle" style={{ marginBottom: 0 }}>Review reports, evaluate trust scores, manage administrator access, and adjudicate disputes.</p>
+            <p className="card-subtitle" style={{ marginBottom: 0 }}>
+              {isSuperAdmin 
+                ? "Review reports, evaluate trust scores, manage administrator access, and adjudicate disputes."
+                : "Review community scam reports, evaluate evidence, and adjudicate disputes."
+              }
+            </p>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
@@ -378,9 +413,13 @@ export const ModeratorPage = () => {
               <span>👤</span>
               <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Admin:</span>
               <strong style={{ color: "var(--text-main)" }}>{adminEmail}</strong>
-              {adminEmail === "abhirammaheshwarapu6@gmail.com" && (
+              {isSuperAdmin ? (
                 <span style={{ background: "#0284c7", color: "#fff", fontSize: "10px", fontWeight: 800, padding: "1px 6px", borderRadius: "4px" }}>
                   SUPER ADMIN
+                </span>
+              ) : (
+                <span style={{ background: "#e2e8f0", color: "#475569", fontSize: "10px", fontWeight: 700, padding: "1px 6px", borderRadius: "4px" }}>
+                  MODERATOR
                 </span>
               )}
             </div>
@@ -440,24 +479,28 @@ export const ModeratorPage = () => {
           >
             ⚖️ Business Disputes ({challenges.length})
           </button>
-          <button
-            onClick={() => setActiveTab("access")}
-            className={`btn ${activeTab === "access" ? "btn-primary" : "btn-outline"}`}
-            style={{ height: "38px", fontSize: "14px", border: "none", borderRadius: "8px", display: "flex", alignItems: "center", gap: "6px" }}
-          >
-            <span>👥 Access Management</span>
-            {pendingAccessCount > 0 ? (
-              <span style={{ background: "#ef4444", color: "#fff", fontSize: "11px", fontWeight: 800, padding: "1px 6px", borderRadius: "9999px" }}>
-                {pendingAccessCount} Pending
-              </span>
-            ) : (
-              <span style={{ fontSize: "12px", opacity: 0.75 }}>({accessRequests.length})</span>
-            )}
-          </button>
+
+          {/* Access Management is strictly visible ONLY when logged in as abhirammaheshwarapu6@gmail.com */}
+          {isSuperAdmin && (
+            <button
+              onClick={() => setActiveTab("access")}
+              className={`btn ${activeTab === "access" ? "btn-primary" : "btn-outline"}`}
+              style={{ height: "38px", fontSize: "14px", border: "none", borderRadius: "8px", display: "flex", alignItems: "center", gap: "6px" }}
+            >
+              <span>👥 Access Management</span>
+              {pendingAccessCount > 0 ? (
+                <span style={{ background: "#ef4444", color: "#fff", fontSize: "11px", fontWeight: 800, padding: "1px 6px", borderRadius: "9999px" }}>
+                  {pendingAccessCount} Pending
+                </span>
+              ) : (
+                <span style={{ fontSize: "12px", opacity: 0.75 }}>({accessRequests.length})</span>
+              )}
+            </button>
+          )}
         </div>
 
-        {/* Access Management Tab (Super Admin Section) */}
-        {activeTab === "access" && (
+        {/* Access Management Tab (Super Admin Section - STRICTLY restricted to abhirammaheshwarapu6@gmail.com) */}
+        {activeTab === "access" && isSuperAdmin && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
             {accessActionMsg && (
               <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", padding: "12px 16px", borderRadius: "10px", fontWeight: 600 }}>
