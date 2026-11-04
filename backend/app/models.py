@@ -124,3 +124,17 @@ class ModerationAudit(Base):
     target_id = Column(String(64), nullable=False)
     note = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
+
+
+class AdminAccessRequest(Base):
+    __tablename__ = "admin_access_requests"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    email = Column(String(255), unique=True, index=True, nullable=False)
+    status = Column(String(32), default="pending", nullable=False)  # pending, approved, rejected
+    role = Column(String(32), default="moderator", nullable=False)  # super_admin, moderator
+    requested_at = Column(DateTime, default=utc_now)
+    reviewed_at = Column(DateTime, nullable=True)
+    reviewed_by = Column(String(255), nullable=True)
+    attempts_count = Column(Integer, default=1)
+    note = Column(Text, nullable=True)

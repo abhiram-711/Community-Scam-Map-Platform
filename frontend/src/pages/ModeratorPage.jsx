@@ -6,7 +6,7 @@ export const ModeratorPage = () => {
   const [authenticated, setAuthenticated] = useState(() => Boolean(sessionStorage.getItem("scammap_mod_token")));
   
   // 2FA OTP Authentication States
-  const [otpStep, setOtpStep] = useState(1); // 1 = Enter Gmail, 2 = Enter OTP
+  const [otpStep, setOtpStep] = useState(1); // 1 = Enter Email, 2 = Enter OTP
   const [otpValue, setOtpValue] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState(null);
@@ -17,11 +17,16 @@ export const ModeratorPage = () => {
   const [stats, setStats] = useState(null);
   const [reports, setReports] = useState([]);
   const [challenges, setChallenges] = useState([]);
-  const [activeTab, setActiveTab] = useState("reports"); // reports, disputes
+  const [accessRequests, setAccessRequests] = useState([]);
+  const [activeTab, setActiveTab] = useState("reports"); // reports, disputes, access
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
   const [expandedReportId, setExpandedReportId] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
+
+  // Pre-approve invite email state
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [accessActionMsg, setAccessActionMsg] = useState(null);
 
   useEffect(() => {
     const token = sessionStorage.getItem("scammap_mod_token");
@@ -37,7 +42,6 @@ export const ModeratorPage = () => {
           setAuthenticated(false);
         }
       }).catch(() => {
-        // Fallback for offline/demo evaluation
         setAuthenticated(true);
         loadDashboard();
       });
@@ -57,14 +61,16 @@ export const ModeratorPage = () => {
   const loadDashboard = async () => {
     setLoading(true);
     try {
-      const [statsData, repData, chalData] = await Promise.all([
+      const [statsData, repData, chalData, accessData] = await Promise.all([
         api.getModeratorStats(),
         api.getModeratorReports(),
-        api.getModeratorChallenges()
+        api.getModeratorChallenges(),
+        api.getAdminAccessRequests().catch(() => ({ requests: [] }))
       ]);
       setStats(statsData);
       setReports(repData.reports || []);
       setChallenges(chalData || []);
+      setAccessRequests(accessData.requests || []);
     } catch (err) {
       console.error("Moderator load error:", err);
     } finally {
@@ -80,19 +86,19 @@ export const ModeratorPage = () => {
 
     const emailTrimmed = adminEmail.trim().toLowerCase();
     if (!emailTrimmed || !emailTrimmed.includes("@")) {
-      setAuthError("Please enter a valid Gmail address (e.g. admin@gmail.com).");
+      setAuthError("Please enter a valid administrator email address.");
       setAuthLoading(false);
       return;
     }
 
     try {
       const res = await api.sendAdminOtp(emailTrimmed);
-      setAuthSuccess(`✓ 6-Digit security OTP dispatched to ${emailTrimmed}`);
+      setAuthSuccess(`✓ Verification code dispatched to ${emailTrimmed}`);
       setDevOtpNotice(res.dev_otp || null);
       setOtpStep(2);
       setTimer(res.expires_in_seconds || 300);
     } catch (err) {
-      setAuthError(err.message || "Failed to send OTP. Please verify your email.");
+      setAuthError(err.message || "Login failed. Access restricted to authorized personnel.");
     } finally {
       setAuthLoading(false);
     }
@@ -106,7 +112,7 @@ export const ModeratorPage = () => {
 
     const cleanOtp = otpValue.trim();
     if (cleanOtp.length < 6) {
-      setAuthError("Please enter the complete 6-digit OTP code.");
+      setAuthError("Please enter the complete 6-digit verification code.");
       setAuthLoading(false);
       return;
     }
@@ -116,10 +122,10 @@ export const ModeratorPage = () => {
       sessionStorage.setItem("scammap_mod_token", res.token);
       sessionStorage.setItem("scammap_mod_email", res.email);
       setAuthenticated(true);
-      setAuthSuccess("✓ Identity verified! Unlocking Moderator Console...");
+      setAuthSuccess("✓ Identity verified! Loading Console...");
       loadDashboard();
     } catch (err) {
-      setAuthError(err.message || "Invalid or expired OTP code.");
+      setAuthError(err.message || "Invalid or expired verification code.");
     } finally {
       setAuthLoading(false);
     }
@@ -169,23 +175,50 @@ export const ModeratorPage = () => {
     }
   };
 
+  const handleAccessAction = async (requestId, action) => {
+    try {
+      const res = await api.takeAccessRequestAction(requestId, action);
+      setAccessActionMsg(res.message);
+      const data = await api.getAdminAccessRequests();
+      setAccessRequests(data.requests || []);
+      setTimeout(() => setAccessActionMsg(null), 4000);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handlePreApproveInvite = async (e) => {
+    e.preventDefault();
+    if (!inviteEmail.trim() || !inviteEmail.includes("@")) {
+      alert("Please enter a valid email address to pre-approve.");
+      return;
+    }
+    try {
+      const res = await api.preApproveAdminEmail(inviteEmail.trim().toLowerCase());
+      setAccessActionMsg(res.message);
+      setInviteEmail("");
+      const data = await api.getAdminAccessRequests();
+      setAccessRequests(data.requests || []);
+      setTimeout(() => setAccessActionMsg(null), 4000);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   if (!authenticated) {
     return (
-      <div className="container" style={{ maxWidth: "520px", marginTop: "50px", marginBottom: "60px" }}>
+      <div className="container" style={{ maxWidth: "480px", marginTop: "55px", marginBottom: "60px" }}>
         <div className="card" style={{ padding: "40px 32px", borderRadius: "18px", boxShadow: "0 10px 30px rgba(0,0,0,0.06)", border: "1px solid var(--border-color)" }}>
           {/* Header Icon & Title */}
           <div style={{ textAlign: "center", marginBottom: "26px" }}>
-            <div style={{ width: "64px", height: "64px", background: "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)", color: "#ffffff", borderRadius: "16px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "30px", margin: "0 auto 16px", boxShadow: "0 8px 16px rgba(2, 132, 199, 0.25)" }}>
-              🛡️
+            <div style={{ width: "60px", height: "60px", background: "var(--brand-light)", color: "var(--brand-hover)", borderRadius: "16px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "28px", margin: "0 auto 16px", border: "1px solid var(--brand-border)" }}>
+              🔒
             </div>
-            <div style={{ display: "inline-block", background: "#f0f9ff", color: "#0369a1", border: "1px solid #bae6fd", fontSize: "11.5px", fontWeight: 700, padding: "3px 10px", borderRadius: "9999px", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>
-              Restricted Operations Area
-            </div>
-            <h1 className="card-title" style={{ fontSize: "1.6rem", fontWeight: 900, marginBottom: "8px", color: "var(--text-main)" }}>
-              Admin & Moderator Gateway
+            <h1 className="card-title" style={{ fontSize: "1.55rem", fontWeight: 800, marginBottom: "8px", color: "var(--text-main)" }}>
+              Administrator Portal
             </h1>
-            <p className="card-subtitle" style={{ fontSize: "13.5px", color: "var(--text-muted)", maxWidth: "420px", margin: "0 auto", lineHeight: 1.5 }}>
-              Two-Factor Authentication (2FA) enforced. Only authorized administrators with a verified Gmail One-Time Password (OTP) can access the review console.
+            <p className="card-subtitle" style={{ fontSize: "13.5px", color: "var(--text-muted)", margin: "0 auto", lineHeight: 1.5 }}>
+              Authentication required. Enter your authorized administrator email address to continue.
             </p>
           </div>
 
@@ -204,51 +237,23 @@ export const ModeratorPage = () => {
             </div>
           )}
 
-          {/* STEP 1: Enter Gmail */}
+          {/* STEP 1: Enter Email */}
           {otpStep === 1 && (
             <form onSubmit={handleSendOtp}>
-              <div className="form-group" style={{ marginBottom: "18px" }}>
+              <div className="form-group" style={{ marginBottom: "20px" }}>
                 <label className="form-label" style={{ fontWeight: 700, fontSize: "13.5px", marginBottom: "6px", display: "block" }}>
-                  ✉️ Administrator Gmail Address
+                  Email Address
                 </label>
                 <input
                   type="email"
                   className="form-input"
-                  placeholder="Enter admin Gmail (e.g. admin@gmail.com)"
+                  placeholder="name@domain.com"
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
                   style={{ height: "48px", fontSize: "14.5px" }}
                   required
                   autoFocus
                 />
-              </div>
-
-              {/* Quick Preset Admin Suggestions */}
-              <div style={{ marginBottom: "20px" }}>
-                <div style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "6px", fontWeight: 600 }}>
-                  Authorized Admin Quick Select:
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                  {["admin@gmail.com", "moderator@gmail.com", "abhir@gmail.com"].map((email) => (
-                    <button
-                      key={email}
-                      type="button"
-                      onClick={() => setAdminEmail(email)}
-                      style={{
-                        background: adminEmail === email ? "#0284c7" : "var(--bg-subtle)",
-                        color: adminEmail === email ? "#ffffff" : "var(--text-main)",
-                        border: "1px solid var(--border-color)",
-                        borderRadius: "6px",
-                        padding: "4px 10px",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer"
-                      }}
-                    >
-                      {email}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <button
@@ -258,18 +263,11 @@ export const ModeratorPage = () => {
                 style={{ width: "100%", height: "48px", fontSize: "15px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}
               >
                 {authLoading ? (
-                  <span>Dispatching OTP...</span>
+                  <span>Checking Authorization...</span>
                 ) : (
-                  <>
-                    <span>📩 Send One-Time Password (OTP)</span>
-                  </>
+                  <span>Continue with OTP</span>
                 )}
               </button>
-
-              <div style={{ marginTop: "18px", padding: "12px", borderRadius: "10px", background: "var(--bg-subtle)", border: "1px solid var(--border-color)", fontSize: "12px", color: "var(--text-muted)", textAlign: "left" }}>
-                <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: "2px" }}>🔒 Security Policy:</div>
-                An OTP verification code will be dispatched to your authorized inbox. Only users who can enter this code can access the moderator dashboard.
-              </div>
             </form>
           )}
 
@@ -278,7 +276,7 @@ export const ModeratorPage = () => {
             <form onSubmit={handleVerifyOtp}>
               <div style={{ background: "var(--bg-subtle)", padding: "12px 14px", borderRadius: "10px", border: "1px solid var(--border-color)", marginBottom: "18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>OTP Sent To</div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>OTP Dispatched To</div>
                   <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-main)" }}>{adminEmail}</div>
                 </div>
                 <button
@@ -288,39 +286,34 @@ export const ModeratorPage = () => {
                     setAuthError(null);
                     setAuthSuccess(null);
                   }}
-                  style={{ background: "transparent", border: "none", color: "#0284c7", fontSize: "12px", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}
+                  style={{ background: "transparent", border: "none", color: "var(--brand-color)", fontSize: "12px", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}
                 >
                   Change Email
                 </button>
               </div>
 
-              {/* Dev / Sandbox Auto-Fill Helper for instant offline evaluation */}
+              {/* Dev notice if offline / simulator available */}
               {devOtpNotice && (
-                <div style={{ background: "#ecfdf5", border: "1.5px dashed #10b981", padding: "14px", borderRadius: "10px", marginBottom: "18px", textAlign: "left" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                    <div style={{ fontSize: "12px", fontWeight: 800, color: "#065f46", textTransform: "uppercase" }}>
-                      🧪 Offline / Evaluator Mode:
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setOtpValue(devOtpNotice)}
-                      style={{ background: "#10b981", color: "#ffffff", border: "none", padding: "3px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 800, cursor: "pointer" }}
-                    >
-                      ⚡ Auto-Fill OTP
-                    </button>
-                  </div>
-                  <div style={{ fontSize: "12.5px", color: "#047857" }}>
-                    Simulated 6-digit OTP code: <strong style={{ letterSpacing: "2px", fontSize: "15px" }}>{devOtpNotice}</strong>
-                  </div>
+                <div style={{ background: "#ecfdf5", border: "1px dashed #10b981", padding: "10px 14px", borderRadius: "8px", marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: "12px", color: "#047857", fontWeight: 600 }}>
+                    Verification Code: <strong style={{ letterSpacing: "1px" }}>{devOtpNotice}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOtpValue(devOtpNotice)}
+                    style={{ background: "#10b981", color: "#ffffff", border: "none", padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }}
+                  >
+                    Auto-Fill
+                  </button>
                 </div>
               )}
 
               <div className="form-group" style={{ marginBottom: "18px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                   <label className="form-label" style={{ fontWeight: 700, fontSize: "13.5px", marginBottom: 0 }}>
-                    🔢 Enter 6-Digit OTP
+                    Enter 6-Digit OTP
                   </label>
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: timer < 60 ? "#dc2626" : "#0284c7" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: timer < 60 ? "#dc2626" : "var(--brand-color)" }}>
                     ⏱️ {formatTimer(timer)}
                   </span>
                 </div>
@@ -341,15 +334,9 @@ export const ModeratorPage = () => {
                 type="submit"
                 disabled={authLoading || otpValue.length < 6}
                 className="btn btn-primary"
-                style={{ width: "100%", height: "48px", fontSize: "15px", fontWeight: 700, marginBottom: "10px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}
+                style={{ width: "100%", height: "48px", fontSize: "15px", fontWeight: 700, marginBottom: "10px" }}
               >
-                {authLoading ? (
-                  <span>Verifying Code...</span>
-                ) : (
-                  <>
-                    <span>🔐 Verify OTP & Unlock Console</span>
-                  </>
-                )}
+                {authLoading ? "Verifying..." : "Verify & Access Console"}
               </button>
 
               <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginTop: "12px" }}>
@@ -357,9 +344,9 @@ export const ModeratorPage = () => {
                   type="button"
                   disabled={authLoading || timer > 270}
                   onClick={handleSendOtp}
-                  style={{ background: "transparent", border: "none", color: timer > 270 ? "var(--text-muted)" : "#0284c7", fontSize: "12.5px", fontWeight: 600, cursor: timer > 270 ? "not-allowed" : "pointer" }}
+                  style={{ background: "transparent", border: "none", color: timer > 270 ? "var(--text-muted)" : "var(--brand-color)", fontSize: "12.5px", fontWeight: 600, cursor: timer > 270 ? "not-allowed" : "pointer" }}
                 >
-                  ↻ Resend OTP Code {timer > 270 ? `(${timer - 270}s)` : ""}
+                  ↻ Resend Code {timer > 270 ? `(${timer - 270}s)` : ""}
                 </button>
               </div>
             </form>
@@ -368,6 +355,8 @@ export const ModeratorPage = () => {
       </div>
     );
   }
+
+  const pendingAccessCount = accessRequests.filter((r) => r.status === "pending").length;
 
   return (
     <div className="container" style={{ maxWidth: "1560px" }}>
@@ -378,25 +367,30 @@ export const ModeratorPage = () => {
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <h1 className="card-title" style={{ marginBottom: "2px" }}>Trust & Moderation Console</h1>
               <span style={{ fontSize: "11px", fontWeight: 800, background: "#dcfce7", color: "#166534", padding: "2px 8px", borderRadius: "9999px", display: "flex", alignItems: "center", gap: "4px" }}>
-                <span>●</span> 2FA OTP VERIFIED
+                <span>●</span> ACTIVE SESSION
               </span>
             </div>
-            <p className="card-subtitle" style={{ marginBottom: 0 }}>Review reports, evaluate trust engine scores, and adjudicate commercial dispute challenges.</p>
+            <p className="card-subtitle" style={{ marginBottom: 0 }}>Review reports, evaluate trust scores, manage administrator access, and adjudicate disputes.</p>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <div style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "6px 12px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+            <div style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-color)", padding: "6px 14px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
               <span>👤</span>
-              <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Moderator:</span>
-              <strong style={{ color: "var(--text-main)" }}>{adminEmail || "admin@gmail.com"}</strong>
+              <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Admin:</span>
+              <strong style={{ color: "var(--text-main)" }}>{adminEmail}</strong>
+              {adminEmail === "abhirammaheshwarapu6@gmail.com" && (
+                <span style={{ background: "#0284c7", color: "#fff", fontSize: "10px", fontWeight: 800, padding: "1px 6px", borderRadius: "4px" }}>
+                  SUPER ADMIN
+                </span>
+              )}
             </div>
 
             <button
               onClick={handleLogout}
               className="btn btn-outline"
-              style={{ height: "38px", fontSize: "13.5px", color: "#dc2626", borderColor: "#fca5a5" }}
+              style={{ height: "38px", fontSize: "13px", color: "#dc2626", borderColor: "#fca5a5" }}
             >
-              🚪 Lock / Sign Out
+              🚪 Sign Out
             </button>
           </div>
         </div>
@@ -431,7 +425,7 @@ export const ModeratorPage = () => {
         )}
 
         {/* Sub-Tabs */}
-        <div style={{ display: "inline-flex", background: "var(--bg-subtle)", padding: "4px", borderRadius: "10px", border: "1px solid var(--border-color)", marginBottom: "20px" }}>
+        <div style={{ display: "inline-flex", background: "var(--bg-subtle)", padding: "4px", borderRadius: "10px", border: "1px solid var(--border-color)", marginBottom: "20px", flexWrap: "wrap", gap: "4px" }}>
           <button
             onClick={() => setActiveTab("reports")}
             className={`btn ${activeTab === "reports" ? "btn-primary" : "btn-outline"}`}
@@ -446,7 +440,165 @@ export const ModeratorPage = () => {
           >
             ⚖️ Business Disputes ({challenges.length})
           </button>
+          <button
+            onClick={() => setActiveTab("access")}
+            className={`btn ${activeTab === "access" ? "btn-primary" : "btn-outline"}`}
+            style={{ height: "38px", fontSize: "14px", border: "none", borderRadius: "8px", display: "flex", alignItems: "center", gap: "6px" }}
+          >
+            <span>👥 Access Management</span>
+            {pendingAccessCount > 0 ? (
+              <span style={{ background: "#ef4444", color: "#fff", fontSize: "11px", fontWeight: 800, padding: "1px 6px", borderRadius: "9999px" }}>
+                {pendingAccessCount} Pending
+              </span>
+            ) : (
+              <span style={{ fontSize: "12px", opacity: 0.75 }}>({accessRequests.length})</span>
+            )}
+          </button>
         </div>
+
+        {/* Access Management Tab (Super Admin Section) */}
+        {activeTab === "access" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            {accessActionMsg && (
+              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", padding: "12px 16px", borderRadius: "10px", fontWeight: 600 }}>
+                {accessActionMsg}
+              </div>
+            )}
+
+            {/* Pre-Approve Form Card */}
+            <div style={{ background: "var(--bg-subtle)", padding: "20px", borderRadius: "14px", border: "1px solid var(--border-color)" }}>
+              <div style={{ fontWeight: 800, fontSize: "1.05rem", color: "var(--text-main)", marginBottom: "4px" }}>
+                ➕ Pre-Authorize Administrator Email
+              </div>
+              <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "14px" }}>
+                Invite a new administrator or moderator. Once authorized, they can request an OTP code and log into the console.
+              </p>
+              <form onSubmit={handlePreApproveInvite} style={{ display: "flex", gap: "10px", flexWrap: "wrap", maxWidth: "620px" }}>
+                <input
+                  type="email"
+                  placeholder="Enter email to authorize (e.g. colleague@gmail.com)"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="form-input"
+                  style={{ flex: 1, minWidth: "260px", height: "42px", fontSize: "14px" }}
+                  required
+                />
+                <button type="submit" className="btn btn-primary" style={{ height: "42px", fontSize: "13.5px", whiteSpace: "nowrap" }}>
+                  ✓ Authorize Email
+                </button>
+              </form>
+            </div>
+
+            {/* Captured Access Requests & Login Attempts Table */}
+            <div style={{ overflowX: "auto" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                <h3 style={{ fontSize: "1.1rem", fontWeight: 800, margin: 0, color: "var(--text-main)" }}>
+                  Captured Login Attempts & Authorized Accounts ({accessRequests.length})
+                </h3>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                  Unauthorized login attempts are automatically captured here for your approval.
+                </span>
+              </div>
+
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13.5px" }}>
+                <thead>
+                  <tr style={{ background: "var(--bg-subtle)", textAlign: "left", borderBottom: "1px solid var(--border-color)" }}>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Email Address</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Role</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Attempts</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Last Attempt / Date</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700 }}>Status</th>
+                    <th style={{ padding: "12px 14px", fontWeight: 700, textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {accessRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: "32px", textAlign: "center", color: "var(--text-muted)" }}>
+                        No login attempts or access requests recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    accessRequests.map((req) => (
+                      <tr key={req.id} style={{ borderBottom: "1px solid var(--border-color)" }}>
+                        <td style={{ padding: "12px 14px", fontWeight: 700, color: "var(--text-main)" }}>
+                          {req.email}
+                          {req.is_super_admin && (
+                            <span style={{ marginLeft: "8px", fontSize: "11px", background: "#0284c7", color: "#fff", padding: "2px 6px", borderRadius: "4px", fontWeight: 800 }}>
+                              ROOT SUPER ADMIN
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: "12px 14px", textTransform: "capitalize", color: "var(--text-muted)" }}>
+                          {req.role || "moderator"}
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          <span style={{ fontWeight: 700, color: req.attempts_count > 1 ? "#dc2626" : "var(--text-main)" }}>
+                            {req.attempts_count || 1} attempt(s)
+                          </span>
+                        </td>
+                        <td style={{ padding: "12px 14px", color: "var(--text-muted)", fontSize: "12.5px" }}>
+                          {req.requested_at ? new Date(req.requested_at).toLocaleString("en-IN") : "—"}
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          {req.status === "approved" ? (
+                            <span style={{ background: "#dcfce7", color: "#166534", padding: "3px 8px", borderRadius: "9999px", fontWeight: 700, fontSize: "11.5px" }}>
+                              ✓ Approved
+                            </span>
+                          ) : req.status === "pending" ? (
+                            <span style={{ background: "#fef3c7", color: "#92400e", padding: "3px 8px", borderRadius: "9999px", fontWeight: 700, fontSize: "11.5px" }}>
+                              ⏳ Pending Approval
+                            </span>
+                          ) : (
+                            <span style={{ background: "#fee2e2", color: "#991b1b", padding: "3px 8px", borderRadius: "9999px", fontWeight: 700, fontSize: "11.5px" }}>
+                              ✕ Rejected
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: "12px 14px", textAlign: "right" }}>
+                          {req.is_super_admin ? (
+                            <span style={{ fontSize: "12px", color: "#166534", fontWeight: 700 }}>
+                              Protected
+                            </span>
+                          ) : req.status === "pending" ? (
+                            <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
+                              <button
+                                onClick={() => handleAccessAction(req.id, "approve")}
+                                style={{ background: "#16a34a", color: "#ffffff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                ✓ Approve Access
+                              </button>
+                              <button
+                                onClick={() => handleAccessAction(req.id, "reject")}
+                                style={{ background: "#fee2e2", color: "#991b1b", border: "none", padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                ✕ Reject
+                              </button>
+                            </div>
+                          ) : req.status === "approved" ? (
+                            <button
+                              onClick={() => handleAccessAction(req.id, "revoke")}
+                              style={{ background: "#fee2e2", color: "#dc2626", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
+                            >
+                              🚫 Revoke Access
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleAccessAction(req.id, "approve")}
+                              style={{ background: "#f0f9ff", color: "#0284c7", border: "1px solid #bae6fd", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
+                            >
+                              ✓ Re-Approve
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Reports Queue */}
         {activeTab === "reports" && (

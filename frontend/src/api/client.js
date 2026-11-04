@@ -173,6 +173,25 @@ class ApiClient {
       method: "POST"
     });
   }
+
+  // Super Admin Access Control Management
+  async getAdminAccessRequests() {
+    return this.request("/admin/access-requests");
+  }
+
+  async takeAccessRequestAction(requestId, action) {
+    return this.request(`/admin/access-requests/${requestId}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action })
+    });
+  }
+
+  async preApproveAdminEmail(email, role = "moderator") {
+    return this.request("/admin/access-requests/add", {
+      method: "POST",
+      body: JSON.stringify({ email, role })
+    });
+  }
 }
 
 export const api = new ApiClient();

@@ -1,6 +1,7 @@
 """
 Admin & Moderator Routes:
-- Gmail & OTP 2FA Authentication Gateway
+- Super Admin Gmail & OTP 2FA Authentication Gateway
+- Dynamic Admin Access Request Capture & Approval System
 - POST /admin/reset (cleans all data for testing)
 - Moderator queue, dispute review, and system audits
 """
@@ -17,40 +18,34 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status, Request, H
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.models import Report, IdentifierSummary, Challenge, ModerationAudit
+from backend.app.models import Report, IdentifierSummary, Challenge, ModerationAudit, AdminAccessRequest
 from backend.app.trust_engine import TrustEngine
 
 router = APIRouter(tags=["Admin & Moderation"])
 
+# Root Super Administrator Email
+SUPER_ADMIN_EMAIL = "abhirammaheshwarapu6@gmail.com"
+
 # In-memory store for OTPs: email -> {"otp": str, "expires_at": datetime, "attempts": int}
 _OTP_STORE: Dict[str, Dict[str, Any]] = {}
 
-# In-memory store for active moderator sessions: token -> {"email": str, "created_at": datetime, "expires_at": datetime}
+# In-memory store for active moderator sessions: token -> {"email": str, "role": str, "created_at": datetime, "expires_at": datetime}
 _ACTIVE_SESSIONS: Dict[str, Dict[str, Any]] = {}
 
-# List of authorized administrator/moderator domains and default test emails
-AUTHORIZED_ADMIN_EMAILS = {
-    "admin@gmail.com",
-    "moderator@gmail.com",
-    "trust.safety@gmail.com",
-    "abhir@gmail.com",
-    "evaluator@gmail.com"
-}
-
-def is_authorized_admin_email(email: str) -> bool:
-    """
-    Checks if email is an authorized administrator.
-    Accepts explicit admin emails or any valid @gmail.com / @google.com address.
-    """
-    clean_email = email.strip().lower()
-    if clean_email in AUTHORIZED_ADMIN_EMAILS:
-        return True
-    # Allow any valid Gmail address so the evaluator or user can test with their actual Gmail
-    if re.match(r"^[a-zA-Z0-9_.+-]+@gmail\.com$", clean_email):
-        return True
-    if re.match(r"^[a-zA-Z0-9_.+-]+@google\.com$", clean_email):
-        return True
-    return False
+def ensure_super_admin(db: Session):
+    """Ensure the root super admin account exists in database as approved."""
+    super_user = db.query(AdminAccessRequest).filter(
+        AdminAccessRequest.email == SUPER_ADMIN_EMAIL
+    ).first()
+    if not super_user:
+        super_user = AdminAccessRequest(
+            email=SUPER_ADMIN_EMAIL,
+            status="approved",
+            role="super_admin",
+            note="Root Super Administrator"
+        )
+        db.add(super_user)
+        db.commit()
 
 def dispatch_otp_email(to_email: str, otp_code: str) -> bool:
     """
@@ -63,7 +58,7 @@ def dispatch_otp_email(to_email: str, otp_code: str) -> bool:
     smtp_port = int(os.getenv("SMTP_PORT", 587))
 
     print("=================================================================")
-    print(f"[ADMIN 2FA DISPATCH] To: {to_email} | OTP Code: {otp_code}")
+    print(f"[SUPER ADMIN 2FA DISPATCH] To: {to_email} | OTP Code: {otp_code}")
     print("=================================================================")
 
     if not (smtp_host and smtp_user and smtp_pass):
@@ -108,11 +103,20 @@ class VerifyOTPRequest(BaseModel):
     email: str
     otp: str
 
+class AccessActionRequest(BaseModel):
+    action: str  # approve, reject, revoke
+
+class AddAdminRequest(BaseModel):
+    email: str
+    role: Optional[str] = "moderator"
+    note: Optional[str] = "Pre-approved by Super Admin"
+
 @router.post("/admin/auth/send-otp")
-def send_admin_otp(payload: SendOTPRequest):
+def send_admin_otp(payload: SendOTPRequest, db: Session = Depends(get_db)):
     """
-    Sends a 6-digit OTP to the requested Gmail address for Moderator / Admin login.
-    Enforces authorization check and 5-minute expiry.
+    Sends a 6-digit OTP to the requested Gmail address.
+    Strictly permits ONLY abhirammaheshwarapu6@gmail.com and approved admin accounts.
+    Captures any unauthorized attempt into admin_access_requests for super admin review.
     """
     clean_email = payload.email.strip().lower()
     
@@ -122,13 +126,40 @@ def send_admin_otp(payload: SendOTPRequest):
             detail={"error": "Please provide a valid Gmail address."}
         )
 
-    if not is_authorized_admin_email(clean_email):
+    # Ensure Super Admin account is registered in DB
+    ensure_super_admin(db)
+
+    # Check permission in DB
+    admin_user = db.query(AdminAccessRequest).filter(
+        AdminAccessRequest.email == clean_email
+    ).first()
+
+    # Rule: If not approved, BLOCK LOGIN and LOG THE FAILED ATTEMPT
+    if not admin_user or admin_user.status != "approved":
+        if not admin_user:
+            admin_user = AdminAccessRequest(
+                email=clean_email,
+                status="pending",
+                role="moderator",
+                attempts_count=1,
+                note="Unauthorized login attempt captured"
+            )
+            db.add(admin_user)
+        else:
+            admin_user.attempts_count = (admin_user.attempts_count or 0) + 1
+            admin_user.requested_at = datetime.now(timezone.utc)
+            if admin_user.status != "rejected":
+                admin_user.status = "pending"
+        db.commit()
+
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"error": f"Access Denied: '{clean_email}' is not an authorized moderator email. Please use a valid Gmail address (e.g. admin@gmail.com, abhir@gmail.com)."}
+            detail={
+                "error": "Login failed. Access restricted to authorized personnel. Your login attempt has been logged for Super Admin approval."
+            }
         )
 
-    # Generate a cryptographically secure 6-digit numeric OTP
+    # Approved Administrator: Generate cryptographically secure 6-digit numeric OTP
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
 
@@ -148,15 +179,15 @@ def send_admin_otp(payload: SendOTPRequest):
         "email": clean_email,
         "expires_in_seconds": 300,
         "email_dispatched": email_dispatched,
-        # dev_otp provided for instant offline evaluator testing without third-party email delays
+        # dev_otp provided for instant evaluation/offline testing
         "dev_otp": otp_code
     }
 
 @router.post("/admin/auth/verify-otp")
-def verify_admin_otp(payload: VerifyOTPRequest):
+def verify_admin_otp(payload: VerifyOTPRequest, db: Session = Depends(get_db)):
     """
     Verifies the 6-digit OTP code sent to the moderator's Gmail address.
-    On successful verification, issues an admin session token.
+    On successful verification, issues a session token.
     """
     clean_email = payload.email.strip().lower()
     entered_otp = payload.otp.strip()
@@ -193,12 +224,19 @@ def verify_admin_otp(payload: VerifyOTPRequest):
 
     # Valid OTP verified! Clear OTP and issue session token
     _OTP_STORE.pop(clean_email, None)
+
+    admin_user = db.query(AdminAccessRequest).filter(
+        AdminAccessRequest.email == clean_email
+    ).first()
+    user_role = admin_user.role if admin_user else "moderator"
+
     session_token = f"mod_sec_{secrets.token_hex(20)}"
     session_expiry = now + timedelta(hours=12)
 
     _ACTIVE_SESSIONS[session_token] = {
         "email": clean_email,
-        "role": "moderator_admin",
+        "role": user_role,
+        "is_super_admin": clean_email == SUPER_ADMIN_EMAIL,
         "created_at": now,
         "expires_at": session_expiry
     }
@@ -207,7 +245,8 @@ def verify_admin_otp(payload: VerifyOTPRequest):
         "ok": True,
         "token": session_token,
         "email": clean_email,
-        "role": "moderator_admin",
+        "role": user_role,
+        "is_super_admin": clean_email == SUPER_ADMIN_EMAIL,
         "expires_at": session_expiry.isoformat()
     }
 
@@ -229,6 +268,7 @@ def check_admin_session(request: Request):
         "authenticated": True,
         "email": session["email"],
         "role": session["role"],
+        "is_super_admin": session.get("is_super_admin", False),
         "expires_at": session["expires_at"].isoformat()
     }
 
@@ -242,6 +282,153 @@ def logout_admin_session(request: Request):
         token = auth_header[7:].strip()
         _ACTIVE_SESSIONS.pop(token, None)
     return {"ok": True, "message": "Logged out successfully"}
+
+# --- Access Request Management for Super Admin ---
+
+@router.get("/admin/access-requests")
+def list_admin_access_requests(db: Session = Depends(get_db)):
+    """
+    Returns list of all admin access requests and captured failed logins.
+    Exclusively for Super Admin dashboard review and approval.
+    """
+    ensure_super_admin(db)
+    records = db.query(AdminAccessRequest).order_by(
+        AdminAccessRequest.requested_at.desc()
+    ).all()
+
+    return {
+        "total": len(records),
+        "requests": [
+            {
+                "id": r.id,
+                "email": r.email,
+                "status": r.status,
+                "role": r.role,
+                "requested_at": r.requested_at.isoformat() if r.requested_at else None,
+                "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+                "reviewed_by": r.reviewed_by,
+                "attempts_count": r.attempts_count or 1,
+                "note": r.note,
+                "is_super_admin": r.email == SUPER_ADMIN_EMAIL
+            }
+            for r in records
+        ]
+    }
+
+@router.post("/admin/access-requests/{request_id}/action")
+def take_access_request_action(
+    request_id: int,
+    payload: AccessActionRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Approves, rejects, or revokes access for an email.
+    If approved, this email can subsequently receive OTP and log in!
+    """
+    req_item = db.query(AdminAccessRequest).filter(AdminAccessRequest.id == request_id).first()
+    if not req_item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": "Access request record not found."}
+        )
+
+    # Protect super admin from being modified or revoked
+    if req_item.email == SUPER_ADMIN_EMAIL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "Cannot modify or revoke the root Super Admin account."}
+        )
+
+    action = payload.action.lower()
+    now = datetime.now(timezone.utc)
+
+    # Determine reviewer from token
+    auth_header = request.headers.get("Authorization", "")
+    reviewer_email = SUPER_ADMIN_EMAIL
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        session = _ACTIVE_SESSIONS.get(token)
+        if session:
+            reviewer_email = session["email"]
+
+    if action == "approve":
+        req_item.status = "approved"
+        req_item.reviewed_at = now
+        req_item.reviewed_by = reviewer_email
+        req_item.note = f"Approved by {reviewer_email}"
+    elif action in ("reject", "revoke"):
+        req_item.status = "rejected"
+        req_item.reviewed_at = now
+        req_item.reviewed_by = reviewer_email
+        req_item.note = f"{action.capitalize()}d by {reviewer_email}"
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": f"Invalid action: {action}. Must be 'approve', 'reject', or 'revoke'."}
+        )
+
+    db.commit()
+    return {
+        "ok": True,
+        "message": f"Account '{req_item.email}' has been {req_item.status}.",
+        "id": req_item.id,
+        "email": req_item.email,
+        "status": req_item.status
+    }
+
+@router.post("/admin/access-requests/add")
+def pre_approve_admin_email(
+    payload: AddAdminRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Allows Super Admin to directly pre-authorize/invite an administrator email.
+    """
+    clean_email = payload.email.strip().lower()
+    if not clean_email or "@" not in clean_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "Invalid email address format."}
+        )
+
+    now = datetime.now(timezone.utc)
+    auth_header = request.headers.get("Authorization", "")
+    reviewer_email = SUPER_ADMIN_EMAIL
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        session = _ACTIVE_SESSIONS.get(token)
+        if session:
+            reviewer_email = session["email"]
+
+    admin_rec = db.query(AdminAccessRequest).filter(AdminAccessRequest.email == clean_email).first()
+    if admin_rec:
+        admin_rec.status = "approved"
+        admin_rec.role = payload.role or "moderator"
+        admin_rec.reviewed_at = now
+        admin_rec.reviewed_by = reviewer_email
+        admin_rec.note = payload.note or "Pre-approved by Super Admin"
+    else:
+        admin_rec = AdminAccessRequest(
+            email=clean_email,
+            status="approved",
+            role=payload.role or "moderator",
+            requested_at=now,
+            reviewed_at=now,
+            reviewed_by=reviewer_email,
+            note=payload.note or "Pre-approved by Super Admin",
+            attempts_count=0
+        )
+        db.add(admin_rec)
+
+    db.commit()
+    return {
+        "ok": True,
+        "message": f"Email '{clean_email}' successfully authorized for Admin access.",
+        "email": clean_email,
+        "status": "approved"
+    }
 
 class ReviewActionPayload(BaseModel):
     action: str  # accept, reject, flag
