@@ -194,8 +194,19 @@ Every evaluated complaint is assigned an exact rank based on its total score:
 
 ## 6. Moderator Review Queue & Verification Console
 
-The Moderation Console (`/moderator`) gives administrators transparent visibility to review flagged complaints and resolve disputes:
+The Moderation Console (`/moderator`) gives administrators transparent visibility to review flagged complaints, inspect visual OCR proofs, and adjudicate disputes:
 
+### 🔒 Two-Factor Gmail & OTP Authentication Gateway
+Access to the Moderator & Admin portal is strictly restricted:
+1. **Gmail Identity Gate:** Moderators must enter an authorized administrator Gmail address (e.g. `admin@gmail.com`, `moderator@gmail.com`, `abhir@gmail.com`, or any valid authorized Gmail).
+2. **6-Digit Cryptographic OTP:** The system generates a single-use 6-digit numeric OTP valid for 5 minutes (`POST /admin/auth/send-otp`).
+3. **Dual Dispatch Delivery:**
+   - **Real SMTP Dispatch:** If SMTP is configured, sends a formatted verification email directly to the moderator's Gmail inbox.
+   - **Evaluator Sandbox Fallback:** Logs the OTP to the secure console and provides an interactive one-click auto-fill helper for instant offline evaluation.
+4. **Active Session Token:** Verifying the OTP (`POST /admin/auth/verify-otp`) issues a cryptographically secure 12-hour session token (`mod_sec_...`).
+5. **Session Toolbar & Sign Out:** Displays the authenticated admin's Gmail with a verified 2FA status badge and a one-click **Sign Out / Lock Console** button.
+
+### Dashboard Capabilities
 1. **Exact Score Breakdown:** Shows the arithmetic calculation explaining why a report received its score (e.g. `+2.5: Screenshot present | +1.5: Valid unique 12-digit UTR | +1.0: Call log phone match`).
 2. **Visual Evidence Inspection:**
    - Displays extracted 12-digit UTR side-by-side with database uniqueness status.
