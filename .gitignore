@@ -48,6 +48,10 @@ frontend/dist-ssr/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Archives
+*.zip
+ignorefiles.gitignore
 pnpm-debug.log*
 lerna-debug.log*
 *.log

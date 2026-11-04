@@ -25,6 +25,11 @@ class ApiClient {
       ...(options.headers || {})
     };
 
+    const modToken = typeof window !== "undefined" ? sessionStorage.getItem("scammap_mod_token") : null;
+    if (modToken && !headers["Authorization"]) {
+      headers["Authorization"] = `Bearer ${modToken}`;
+    }
+
     try {
       const response = await fetch(url, { ...options, headers });
 
@@ -142,6 +147,31 @@ class ApiClient {
 
   async getModeratorStats() {
     return this.request("/admin/moderator/stats");
+  }
+
+  // Moderator 2FA OTP Authentication
+  async sendAdminOtp(email) {
+    return this.request("/admin/auth/send-otp", {
+      method: "POST",
+      body: JSON.stringify({ email })
+    });
+  }
+
+  async verifyAdminOtp(email, otp) {
+    return this.request("/admin/auth/verify-otp", {
+      method: "POST",
+      body: JSON.stringify({ email, otp })
+    });
+  }
+
+  async checkAdminSession() {
+    return this.request("/admin/auth/me");
+  }
+
+  async logoutAdmin() {
+    return this.request("/admin/auth/logout", {
+      method: "POST"
+    });
   }
 }
 
