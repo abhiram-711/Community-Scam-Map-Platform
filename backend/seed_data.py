@@ -62,6 +62,11 @@ def seed():
         occ_dt = now - timedelta(hours=occurred_delta_hours)
         area_info = AREA_DATABASE.get(pincode, {"area": "Urban Area", "city": "Metro"})
 
+        cred_score = trust_score * 10.0 if trust_score <= 10.0 else trust_score
+        abuse_score = 75.0 if not is_accepted else (5.0 if cred_score >= 70.0 else 15.0)
+        assess = "POTENTIAL_COORDINATED_ABUSE" if not is_accepted else ("CREDIBLE" if cred_score >= 65.0 else "LOW_CONFIDENCE")
+        conf_lvl = "HIGH" if cred_score >= 70.0 else ("MEDIUM" if cred_score >= 40.0 else "LOW")
+
         r = Report(
             report_id=rep_id,
             case_id=case_id,
@@ -83,9 +88,14 @@ def seed():
             amount_lost_inr=amount,
             extracted_utr=utr,
             is_accepted=is_accepted,
-            trust_score=trust_score,
+            trust_score=cred_score,
             trust_rank=trust_rank,
-            trust_reason=trust_reason
+            trust_reason=trust_reason,
+            credibility_score=cred_score,
+            abuse_risk_score=abuse_score,
+            confidence_level=conf_lvl,
+            assessment=assess,
+            reason_codes="CORROBORATED_REPORT" if is_accepted else "FLAGGED_ABUSE"
         )
         db.add(r)
         return r

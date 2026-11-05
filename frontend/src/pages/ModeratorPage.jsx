@@ -696,7 +696,7 @@ export const ModeratorPage = () => {
                             </span>
                           </div>
                           <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
-                            Score: <strong>{r.trust_score}</strong>
+                            Credibility: <strong>{r.credibility_score ?? r.trust_score}/100</strong>
                           </div>
                         </td>
                         <td style={{ padding: "12px 14px", maxWidth: "260px" }}>
@@ -753,15 +753,41 @@ export const ModeratorPage = () => {
                             <div style={{ background: "var(--bg-surface)", padding: "18px 20px", borderRadius: "12px", border: "1px solid var(--border-color)", boxShadow: "var(--shadow-sm)" }}>
                               {/* 1. Score Bases Breakdown */}
                               <div style={{ marginBottom: "16px" }}>
-                                <div style={{ fontWeight: 800, fontSize: "14px", color: "var(--text-main)", marginBottom: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
-                                  <span>📊</span>
-                                  <span>Bases for Trust Engine Score ({r.trust_score} Points)</span>
+                                <div style={{ fontWeight: 800, fontSize: "14px", color: "var(--text-main)", marginBottom: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                    <span>📊</span>
+                                    <span>Credibility Score: <strong>{r.credibility_score ?? r.trust_score} / 100 pts</strong></span>
+                                  </div>
+                                  <div style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "12px" }}>
+                                    {r.assessment && (
+                                      <span style={{
+                                        padding: "2px 8px",
+                                        borderRadius: "6px",
+                                        fontWeight: 700,
+                                        background: r.assessment === "CREDIBLE" ? "#dcfce7" : r.assessment === "POTENTIAL_COORDINATED_ABUSE" ? "#fee2e2" : "#fef9c3",
+                                        color: r.assessment === "CREDIBLE" ? "#166534" : r.assessment === "POTENTIAL_COORDINATED_ABUSE" ? "#991b1b" : "#854d0e"
+                                      }}>
+                                        {r.assessment.replace(/_/g, " ")}
+                                      </span>
+                                    )}
+                                    {r.abuse_risk_score !== undefined && (
+                                      <span style={{
+                                        padding: "2px 8px",
+                                        borderRadius: "6px",
+                                        fontWeight: 700,
+                                        background: r.abuse_risk_score >= 40 ? "#fee2e2" : "#f1f5f9",
+                                        color: r.abuse_risk_score >= 40 ? "#991b1b" : "#475569"
+                                      }}>
+                                        Abuse Risk: {r.abuse_risk_score}%
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                                   {r.score_breakdown && r.score_breakdown.length > 0 ? (
                                     r.score_breakdown.map((item, idx) => {
-                                      const isBonus = item.startsWith("+");
-                                      const isPenalty = item.startsWith("-");
+                                      const isBonus = item.startsWith("+") || item.includes("Quality:") || item.includes("Corroboration:") || item.includes("Reliability:") || item.includes("Consistency:");
+                                      const isPenalty = item.startsWith("-") || item.includes("ABUSE") || item.includes("MISMATCH") || item.includes("REUSED");
                                       return (
                                         <div
                                           key={idx}
