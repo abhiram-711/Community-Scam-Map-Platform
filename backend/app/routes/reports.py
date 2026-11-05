@@ -148,7 +148,14 @@ def submit_report(payload: ReportCreate, db: Session = Depends(get_db)):
         trust_score=trust_eval["trust_score"],
         trust_rank=trust_eval["trust_rank"],
         trust_reason=trust_eval["trust_reason"],
-        trust_details=" | ".join(trust_eval.get("score_breakdown", []))
+        trust_details=" | ".join(trust_eval.get("score_breakdown", [])),
+        credibility_score=trust_eval.get("credibility_score", 50.0),
+        abuse_risk_score=trust_eval.get("abuse_risk_score", 0.0),
+        confidence_level=trust_eval.get("confidence_level", "LOW"),
+        assessment=trust_eval.get("internal_assessment", "LOW_CONFIDENCE"),
+        reason_codes=",".join(trust_eval.get("reason_codes", [])),
+        evidence_quality_score=trust_eval.get("evidence_quality_score", 0.0),
+        nlp_detected_category=trust_eval.get("nlp_detected_category")
     )
     db.add(new_report)
     db.commit()
@@ -177,7 +184,10 @@ def submit_report(payload: ReportCreate, db: Session = Depends(get_db)):
             is_challenged=summary_verdict["is_challenged"],
             active_challenge_id=summary_verdict["challenge_id"],
             is_verified_business=summary_verdict["is_verified"],
-            verified_business_name=summary_verdict["business_name"]
+            verified_business_name=summary_verdict["business_name"],
+            independence_score=summary_verdict.get("independence_score", 1.0),
+            coordinated_abuse_detected=summary_verdict.get("coordinated_abuse_detected", False),
+            internal_assessment=summary_verdict.get("internal_assessment", "LOW_CONFIDENCE")
         )
         db.add(summary)
     else:
@@ -192,6 +202,9 @@ def submit_report(payload: ReportCreate, db: Session = Depends(get_db)):
         summary.confidence_score = summary_verdict["confidence_score"]
         summary.is_challenged = summary_verdict["is_challenged"]
         summary.active_challenge_id = summary_verdict["challenge_id"]
+        summary.independence_score = summary_verdict.get("independence_score", 1.0)
+        summary.coordinated_abuse_detected = summary_verdict.get("coordinated_abuse_detected", False)
+        summary.internal_assessment = summary_verdict.get("internal_assessment", "LOW_CONFIDENCE")
 
     db.commit()
 

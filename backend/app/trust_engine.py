@@ -34,6 +34,8 @@ from sqlalchemy.orm import Session
 from backend.app.models import Report, IdentifierSummary, Challenge
 from backend.app.verified_data import VERIFIED_ENTITIES
 from backend.app.ocr_service import analyze_image_evidence
+from backend.app.verification.service import complaint_verification_service
+from backend.app.verification.corroboration import calculate_independent_corroboration
 
 # Known national cybercrime intelligence database / advisories
 EXTERNAL_SCAM_DATABASE = {
@@ -447,6 +449,25 @@ class TrustEngine:
             is_accepted = True
             primary_reason = "Most Likely Scam: High-confidence multi-victim pattern"
 
+        # Advanced Complaint Verification Engine execution
+        is_verified, _ = self.is_verified_business(normalized_type, normalized_value)
+        has_challenge, _ = self.check_active_challenge(db, normalized_value)
+        verification_data = complaint_verification_service.evaluate_complaint(
+            db=db,
+            normalized_type=normalized_type,
+            normalized_value=normalized_value,
+            reporter_id=reporter_id,
+            ip_prefix=ip_prefix,
+            channel="Phone call",
+            scam_type="digital-arrest",
+            amount_lost_inr=amount_lost_inr,
+            payment_screenshot=payment_screenshot,
+            communication_screenshot=communication_screenshot,
+            note=note,
+            is_verified_business=is_verified,
+            has_active_challenge=has_challenge
+        )
+
         return {
             "is_accepted": is_accepted,
             "is_merged": is_merged,
@@ -458,7 +479,15 @@ class TrustEngine:
             "call_log_extracted_phone": ocr_res.get("call_log_extracted_phone"),
             "payment_amount_match": ocr_res.get("payment_amount_match"),
             "extracted_amount": ocr_res.get("extracted_amount"),
-            "score_breakdown": breakdown
+            "score_breakdown": breakdown,
+            "credibility_score": verification_data["credibility_score"],
+            "abuse_risk_score": verification_data["abuse_risk_score"],
+            "confidence_level": verification_data["confidence_level"],
+            "internal_assessment": verification_data["internal_assessment"],
+            "reason_codes": verification_data["reason_codes"],
+            "evidence_quality_score": verification_data["evidence_quality_score"],
+            "nlp_detected_category": verification_data["nlp_detected_category"],
+            "verification_data": verification_data
         }
 
     def compute_identifier_verdict(
@@ -562,9 +591,19 @@ class TrustEngine:
         unique_reporters = set(r.reporter_id for r in accepted_reports)
         distinct_reporter_count = len(unique_reporters)
 
-        # Count distinct IP subnets
-        ip_clusters = set(r.ip_prefix for r in accepted_reports)
-        distinct_ips = len(ip_clusters)
+        # Multi-party Independent Corroboration & Abuse Analysis
+        corroboration_eval = calculate_independent_corroboration(normalized_value, accepted_reports)
+        distinct_reporter_count = corroboration_eval.distinct_reporters
+        distinct_ips = corroboration_eval.distinct_ip_prefixes
+        independence_score = corroboration_eval.independence_confidence_score
+        coordinated_signals = corroboration_eval.coordinated_signals_detected
+
+        # Coordinated abuse cluster detection (e.g. 22 accounts on 1 Wi-Fi, report-bombing)
+        has_abuse_cluster = (
+            coordinated_signals or
+            (distinct_ips <= 1 and raw_count >= 5) or
+            (independence_score < 0.40)
+        )
 
         # Primary scam category
         scam_type_counts: Dict[str, int] = {}
@@ -577,13 +616,17 @@ class TrustEngine:
         
         # Accepted reports have at least baseline unverified score (2.5)
         aggregate_score = max(2.5, max_report_score)
-        if distinct_reporter_count >= 3 and distinct_ips >= 2:
+
+        if has_abuse_cluster:
+            # Coordinated attacks or fake accounts are discounted and capped at Unverified
+            aggregate_score = min(3.5, aggregate_score)
+        elif distinct_reporter_count >= 3 and distinct_ips >= 2:
             aggregate_score = max(aggregate_score, 7.5) # Reaches Most Likely Scam
         elif distinct_reporter_count >= 2:
             aggregate_score = max(aggregate_score, 5.0) # Reaches Likely Scam
 
         # If in external DB
-        if normalized_value in EXTERNAL_SCAM_DATABASE:
+        if normalized_value in EXTERNAL_SCAM_DATABASE and not has_abuse_cluster:
             aggregate_score = max(aggregate_score, 8.0)
 
         # Active dispute immunity: cap at Unverified while under dispute
@@ -606,11 +649,23 @@ class TrustEngine:
         else: # aggregate_score >= 7.0
             rank = "MOST_LIKELY_SCAM"
             user_facing = "Most Likely Scam"
-            # As per PRD: KNOWN_SCAM requires >= 3 distinct reporters and no active challenge
-            if distinct_reporter_count >= 3 and not has_challenge:
+            # As per PRD & Public Lookup Safety Rules:
+            # KNOWN_SCAM requires >= 3 distinct reporters, >= 2 distinct subnets, no active challenge, and no coordinated abuse
+            if distinct_reporter_count >= 3 and distinct_ips >= 2 and not has_challenge and not has_abuse_cluster:
                 api_verdict = "KNOWN_SCAM"
             else:
                 api_verdict = "SUSPICIOUS"
+
+        if has_abuse_cluster:
+            internal_assessment = "POTENTIAL_COORDINATED_ABUSE"
+        elif has_challenge:
+            internal_assessment = "NEEDS_REVIEW"
+        elif api_verdict == "KNOWN_SCAM":
+            internal_assessment = "CREDIBLE"
+        elif distinct_reporter_count >= 2:
+            internal_assessment = "CREDIBLE"
+        else:
+            internal_assessment = "LOW_CONFIDENCE"
 
         return {
             "verdict": api_verdict,
@@ -625,6 +680,9 @@ class TrustEngine:
             "challenge_id": challenge_id,
             "is_verified": False,
             "business_name": None,
+            "independence_score": independence_score,
+            "coordinated_abuse_detected": has_abuse_cluster,
+            "internal_assessment": internal_assessment,
             "explanation": f"Classified as {user_facing} based on multi-signal evidence and corroboration."
         }
 

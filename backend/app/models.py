@@ -46,13 +46,22 @@ class Report(Base):
     communication_screenshot = Column(Text, nullable=True)
     extracted_utr = Column(String(64), nullable=True)
     
-    # Trust engine evaluation
+    # Trust engine & Verification evaluation
     is_accepted = Column(Boolean, default=True)
     is_merged = Column(Boolean, default=False)
     trust_score = Column(Float, default=1.0)
     trust_rank = Column(String(32), default="UNVERIFIED") # REJECTED, UNVERIFIED, LIKELY_SCAM, MOST_LIKELY_SCAM
     trust_reason = Column(String(255), default="Standard submission")
     trust_details = Column(Text, nullable=True)
+    
+    # Advanced Complaint Verification Engine fields (0 - 100 scale & Explainability)
+    credibility_score = Column(Float, default=50.0)
+    abuse_risk_score = Column(Float, default=0.0)
+    confidence_level = Column(String(32), default="LOW") # LOW, MEDIUM, HIGH
+    assessment = Column(String(64), default="LOW_CONFIDENCE") # CREDIBLE, SUSPICIOUS, LOW_CONFIDENCE, POTENTIAL_COORDINATED_ABUSE, NEEDS_REVIEW
+    reason_codes = Column(Text, nullable=True)
+    evidence_quality_score = Column(Float, default=0.0)
+    nlp_detected_category = Column(String(64), nullable=True)
     
     created_at = Column(DateTime, default=utc_now)
 
@@ -89,6 +98,11 @@ class IdentifierSummary(Base):
     active_challenge_id = Column(String(64), nullable=True)
     is_verified_business = Column(Boolean, default=False)
     verified_business_name = Column(String(128), nullable=True)
+    
+    # Advanced Complaint Verification Engine fields
+    independence_score = Column(Float, default=1.0)
+    coordinated_abuse_detected = Column(Boolean, default=False)
+    internal_assessment = Column(String(64), default="LOW_CONFIDENCE")
     
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 

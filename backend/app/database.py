@@ -31,3 +31,43 @@ def get_db():
 def init_db():
     import backend.app.models
     Base.metadata.create_all(bind=engine)
+
+    # Safe lightweight schema auto-migration for existing SQLite / Postgres tables
+    try:
+        from sqlalchemy import inspect, text
+        inspector = inspect(engine)
+        
+        # Check 'reports' table columns
+        if "reports" in inspector.get_table_names():
+            report_cols = {col["name"] for col in inspector.get_columns("reports")}
+            new_report_cols = [
+                ("credibility_score", "FLOAT DEFAULT 50.0"),
+                ("abuse_risk_score", "FLOAT DEFAULT 0.0"),
+                ("confidence_level", "VARCHAR(32) DEFAULT 'LOW'"),
+                ("assessment", "VARCHAR(64) DEFAULT 'LOW_CONFIDENCE'"),
+                ("reason_codes", "TEXT"),
+                ("evidence_quality_score", "FLOAT DEFAULT 0.0"),
+                ("nlp_detected_category", "VARCHAR(64)")
+            ]
+            with engine.connect() as conn:
+                for col_name, col_def in new_report_cols:
+                    if col_name not in report_cols:
+                        conn.execute(text(f"ALTER TABLE reports ADD COLUMN {col_name} {col_def}"))
+                conn.commit()
+
+        # Check 'identifier_summaries' table columns
+        if "identifier_summaries" in inspector.get_table_names():
+            sum_cols = {col["name"] for col in inspector.get_columns("identifier_summaries")}
+            new_sum_cols = [
+                ("independence_score", "FLOAT DEFAULT 1.0"),
+                ("coordinated_abuse_detected", "BOOLEAN DEFAULT 0"),
+                ("internal_assessment", "VARCHAR(64) DEFAULT 'LOW_CONFIDENCE'")
+            ]
+            with engine.connect() as conn:
+                for col_name, col_def in new_sum_cols:
+                    if col_name not in sum_cols:
+                        conn.execute(text(f"ALTER TABLE identifier_summaries ADD COLUMN {col_name} {col_def}"))
+                conn.commit()
+    except Exception as e:
+        # Tables might be brand new or created in-memory, ignore if already up-to-date
+        pass

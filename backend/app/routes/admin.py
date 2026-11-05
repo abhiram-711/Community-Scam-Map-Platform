@@ -575,6 +575,12 @@ def list_moderator_reports(
             "trust_reason": r.trust_reason,
             "trust_details": r.trust_details,
             "score_breakdown": breakdown_items,
+            "credibility_score": getattr(r, "credibility_score", 50.0),
+            "abuse_risk_score": getattr(r, "abuse_risk_score", 0.0),
+            "confidence_level": getattr(r, "confidence_level", "LOW"),
+            "assessment": getattr(r, "assessment", "LOW_CONFIDENCE"),
+            "reason_codes": [c.strip() for c in (getattr(r, "reason_codes", "") or "").split(",") if c.strip()],
+            "nlp_detected_category": getattr(r, "nlp_detected_category", None),
             "sanitized_note": r.note
         })
 
