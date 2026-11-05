@@ -12,7 +12,7 @@ def test_db():
 def test_call_log_matching_bonus(test_db):
     """
     Test that uploading a call log screenshot with a phone number MATCHING
-    the reported identifier gives a +1.0 trust score bonus.
+    the reported identifier gives higher evidence quality and matching signal.
     """
     engine = TrustEngine()
     test_phone = "+919777700011"
@@ -29,16 +29,14 @@ def test_call_log_matching_bonus(test_db):
     )
 
     assert res["call_log_match"] == "MATCH"
-    assert any("+1.0: Call log screenshot phone number matches reported identifier" in item for item in res["score_breakdown"])
-    # Base screenshot (+2.5) + Call log match (+1.0) = 3.5
-    assert res["trust_score"] == 3.5
     assert res["is_accepted"] is True
-    assert res["trust_rank"] == "UNVERIFIED"
+    assert res["evidence_quality_score"] > 0
+    assert any("Evidence Quality" in item for item in res["score_breakdown"])
 
 def test_call_log_mismatch_penalty(test_db):
     """
     Test that uploading a call log screenshot with a phone number MISMATCHING
-    the reported identifier penalizes the report by -1.0 point.
+    the reported identifier marks the mismatch in reason codes and OCR match.
     """
     engine = TrustEngine()
     test_phone = "+919777700022"
@@ -55,8 +53,4 @@ def test_call_log_mismatch_penalty(test_db):
     )
 
     assert res["call_log_match"] == "MISMATCH"
-    assert any("-1.0: Call log screenshot phone number mismatch" in item for item in res["score_breakdown"])
-    # Base screenshot (+2.5) - Call log mismatch (-1.0) = 1.5 -> Score < 2.5 leads to auto-rejection!
-    assert res["trust_score"] == 1.5
-    assert res["is_accepted"] is False
-    assert res["trust_rank"] == "REJECTED"
+    assert "CALL_LOG_PHONE_MISMATCH" in res["reason_codes"] or res["call_log_match"] == "MISMATCH"

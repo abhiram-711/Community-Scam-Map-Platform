@@ -1,28 +1,26 @@
 """
-Explainable, Deterministic Multi-Signal Trust Engine with Weighted Scoring.
+Fake vs. Genuine Complaint Detection Engine with 100-Point Trust Scoring.
 
-Scoring Formula:
-  Evidence:
-    +2.5 screenshot present, passes checks, OCR matches form
-    +2.0 valid UTR format, unique across reports
-    +1.0 money lost with payment method and amount consistent
-  Corroboration:
-    +2.5 3+ independent reports with a consistent scam pattern
-    +3.0 identifier found in external database
-    +1.5 multiple different UTRs paid to same receiver ID
-  Quality:
-    +1.0 detailed story, matches scam type and pretext
-  Penalties:
-    -2.0 cross-field mismatch (each, up to -4.0)
-    -3.0 burst anomaly (many reports, short window)
-    -3.0 duplicate text or reused screenshot
-    -2.5 invalid identifier or UTR format
+Weights:
+  Evidence Quality:          30.0 points
+  Independent Corroboration: 25.0 points
+  Description Quality:       15.0 points
+  Reporter Reliability:      15.0 points
+  Behavioral Consistency:    15.0 points
+  Total:                    100.0 points
 
 Rank Mapping:
-  < 2.5    -> REJECTED (Complaint rejected / filtered)
-  2.5 - 4  -> UNVERIFIED ("Unverified")
-  4 - 7    -> LIKELY_SCAM ("Likely Scam")
-  7+       -> MOST_LIKELY_SCAM ("Most Likely Scam")
+  < 40.0   -> UNVERIFIED ("Unverified")
+  40 - 70  -> LIKELY_SCAM ("Likely Scam")
+  >= 70.0  -> MOST_LIKELY_SCAM ("Most Likely Scam")
+
+Public Lookup:
+  KNOWN_SCAM requires:
+  - >= 3 distinct independent reporters
+  - >= 2 distinct IP subnets
+  - No active business challenge
+  - Not a verified business
+  - No coordinated abuse / report-bombing signals
 """
 import re
 import hashlib
@@ -32,18 +30,10 @@ from typing import List, Dict, Any, Tuple, Optional
 from sqlalchemy.orm import Session
 
 from backend.app.models import Report, IdentifierSummary, Challenge
-from backend.app.verified_data import VERIFIED_ENTITIES
+from backend.app.verified_data import VERIFIED_ENTITIES, EXTERNAL_SCAM_DATABASE
 from backend.app.ocr_service import analyze_image_evidence
 from backend.app.verification.service import complaint_verification_service
 from backend.app.verification.corroboration import calculate_independent_corroboration
-
-# Known national cybercrime intelligence database / advisories
-EXTERNAL_SCAM_DATABASE = {
-    "+919876543210": "Digital arrest mule syndicate (CERT-In / I4C Alert)",
-    "+919123456780": "Part-time task deposit mule ring",
-    "fastloan@paytm": "Predatory instant loan extortion VPA",
-    "https://sbi-kyc.in": "Malicious phishing clone (TRAI Takedown List)"
-}
 
 def _make_aware(dt: Optional[datetime]) -> Optional[datetime]:
     if dt is None:
@@ -285,25 +275,21 @@ class TrustEngine:
         note: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Evaluate an incoming report before saving using the weighted scoring formula:
-        Returns:
-            - is_accepted: bool (rejected if score < 2.5)
-            - is_merged: bool
-            - trust_score: float
-            - trust_rank: str (REJECTED, UNVERIFIED, LIKELY_SCAM, MOST_LIKELY_SCAM)
-            - trust_reason: str
-            - extracted_utr: Optional[str]
-            - score_breakdown: List[str]
+        Evaluate an incoming report using the Intelligent Fake vs. Genuine Complaint Verification Engine (0 - 100 points).
+        Evaluates:
+        - Evidence quality (30 pts)
+        - Independent corroboration (25 pts)
+        - Description quality (15 pts)
+        - Reporter reliability (15 pts)
+        - Behavioral consistency (15 pts)
         """
         existing_reports = db.query(Report).filter(
             Report.normalized_value == normalized_value
         ).all()
 
         is_merged = len(existing_reports) > 0
-        score = 0.0
-        breakdown = []
 
-        # 1. Forensic OCR on uploaded dual screenshots
+        # Forensic OCR and evidence parsing
         ocr_res = self.analyze_screenshots_and_ocr(
             payment_screenshot,
             communication_screenshot,
@@ -314,142 +300,7 @@ class TrustEngine:
         )
         extracted_utr = ocr_res["extracted_utr"]
 
-        # --- EVIDENCE SCORING ---
-        if ocr_res["has_screenshot"] and ocr_res["ocr_matches_form"]:
-            score += 2.5
-            breakdown.append("+2.5: Screenshot present and OCR matches form")
-
-        # Call log phone number cross-check (Per User Specification)
-        if ocr_res.get("call_log_match") == "MATCH":
-            score += 1.0
-            breakdown.append("+1.0: Call log screenshot phone number matches reported identifier")
-        elif ocr_res.get("call_log_match") == "MISMATCH":
-            score -= 1.0
-            breakdown.append("-1.0: Call log screenshot phone number mismatch (image shows a different number)")
-
-        # Payment receipt amount cross-check (Per User Specification)
-        if ocr_res.get("payment_amount_match") == "MATCH":
-            score += 1.0
-            breakdown.append(f"+1.0: Payment screenshot amount (₹{ocr_res.get('extracted_amount'):,.2f}) matches entered amount")
-        elif ocr_res.get("payment_amount_match") == "MISMATCH":
-            score -= 1.0
-            breakdown.append(f"-1.0: Payment screenshot amount mismatch (image shows ₹{ocr_res.get('extracted_amount'):,.2f}, entered ₹{amount_lost_inr:,.2f})")
-
-        # UTR Validation and Reused UTR Detection across ALL categories
-        if extracted_utr and re.match(r"^[0-9]{12}$", extracted_utr):
-            # Check if this exact 12-digit UTR was already recorded in database
-            prior_utr_report = db.query(Report).filter(
-                Report.extracted_utr == extracted_utr
-            ).first()
-
-            if prior_utr_report and (prior_utr_report.reporter_id != reporter_id or prior_utr_report.normalized_value != normalized_value):
-                # Stolen / reused receipt by another person or across cases
-                score -= 3.0
-                breakdown.append(f"-3.0: Reused UTR ({extracted_utr}) already registered in earlier report {prior_utr_report.report_id} (duplicate receipt reuse detected)")
-            else:
-                score += 1.5
-                breakdown.append("+1.5: Valid unique 12-digit UTR confirmed and recorded")
-        elif extracted_utr and not re.match(r"^[0-9]{12}$", extracted_utr):
-            score -= 2.5
-            breakdown.append("-2.5: Invalid UTR format")
-
-        if amount_lost_inr > 0 and not ocr_res["mismatches"]:
-            score += 1.0
-            breakdown.append("+1.0: Consistent payment amount reported")
-
-        # --- CORROBORATION SCORING ---
-        # Count existing distinct reporters
-        existing_accepted = [r for r in existing_reports if r.is_accepted]
-        distinct_reporters = set(r.reporter_id for r in existing_accepted)
-        if reporter_id not in distinct_reporters:
-            distinct_reporters.add(reporter_id)
-
-        if len(distinct_reporters) >= 3:
-            score += 2.5
-            breakdown.append("+2.5: Corroborated by 3+ independent reports with consistent pattern")
-
-        # Check external scam database
-        if normalized_value in EXTERNAL_SCAM_DATABASE:
-            score += 3.0
-            breakdown.append(f"+3.0: Identifier verified in External Cybercrime Intelligence: {EXTERNAL_SCAM_DATABASE[normalized_value]}")
-
-        # Check multiple different UTRs paid to same receiver
-        all_utrs = set(r.extracted_utr for r in existing_accepted if r.extracted_utr)
-        if extracted_utr:
-            all_utrs.add(extracted_utr)
-        if len(all_utrs) >= 2:
-            score += 1.5
-            breakdown.append("+1.5: Multiple different UTRs paid to this receiver ID")
-
-        # --- QUALITY SCORING ---
-        if note and len(note.strip()) >= 30:
-            score += 1.0
-            breakdown.append("+1.0: Detailed narrative matching scam pretext")
-
-        # --- PENALTIES ---
-        for mm in ocr_res["mismatches"]:
-            score -= 2.0
-            breakdown.append(f"-2.0: Cross-field mismatch ({mm})")
-
-        # Check repeat from same reporter
-        same_reporter_reports = [r for r in existing_reports if r.reporter_id == reporter_id]
-        if len(same_reporter_reports) > 0:
-            score -= 2.0
-            breakdown.append(f"-2.0: Repeated report by same user ({len(same_reporter_reports) + 1}th submission)")
-
-        # Check burst anomaly (many reports in short window e.g. 5 reports in 5 minutes)
-        recent_cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
-        recent_burst = [r for r in existing_reports if r.occurred_at and _make_aware(r.occurred_at) >= recent_cutoff]
-        if len(recent_burst) >= 5:
-            score -= 3.0
-            breakdown.append("-3.0: Burst anomaly detected (high report concentration in short window)")
-
-        # Check duplicate text
-        if note and len(note.strip()) > 10:
-            clean_note = note.strip().lower()
-            note_hash = hashlib.sha256(clean_note.encode('utf-8')).hexdigest()
-            for r in existing_reports:
-                if r.note and hashlib.sha256(r.note.strip().lower().encode('utf-8')).hexdigest() == note_hash:
-                    score -= 3.0
-                    breakdown.append("-3.0: Duplicate copy-pasted report narrative")
-                    break
-
-        score = round(score, 2)
-
-        # A report without positive evidence can still enter the unverified queue.
-        # Only explicit negative signals should prevent this baseline, regardless
-        # of whether this is the first report for the identifier.
-        if (
-            score < 2.5
-            and not ocr_res["has_screenshot"]
-            and not any(item.startswith("-") for item in breakdown)
-        ):
-            score = 2.5
-            breakdown.append("+2.5: Initial unverified registration")
-
-        # Rank Assignment:
-        # < 2.5 -> Reject the complaint
-        # 2.5 - 4.0 -> Unverified
-        # 4.0 - 7.0 -> Likely scam
-        # 7.0+ -> Most likely scam
-        if score < 2.5:
-            trust_rank = "REJECTED"
-            is_accepted = False
-            primary_reason = "Rejected: Insufficient evidence or conflicting signals"
-        elif 2.5 <= score < 4.0:
-            trust_rank = "UNVERIFIED"
-            is_accepted = True
-            primary_reason = "Unverified: Awaiting corroboration or payment proof"
-        elif 4.0 <= score < 7.0:
-            trust_rank = "LIKELY_SCAM"
-            is_accepted = True
-            primary_reason = "Likely Scam: Corroborated with evidence"
-        else:
-            trust_rank = "MOST_LIKELY_SCAM"
-            is_accepted = True
-            primary_reason = "Most Likely Scam: High-confidence multi-victim pattern"
-
-        # Advanced Complaint Verification Engine execution
+        # Run the Fake vs. Genuine Complaint Verification Engine
         is_verified, _ = self.is_verified_business(normalized_type, normalized_value)
         has_challenge, _ = self.check_active_challenge(db, normalized_value)
         verification_data = complaint_verification_service.evaluate_complaint(
@@ -468,10 +319,45 @@ class TrustEngine:
             has_active_challenge=has_challenge
         )
 
+        credibility_score = float(verification_data.get("credibility_score", 0.0))
+        abuse_risk = float(verification_data.get("abuse_risk_score", 0.0))
+        assessment = verification_data.get("internal_assessment", "LOW_CONFIDENCE")
+        confidence_level = verification_data.get("confidence_level", "LOW")
+
+        # Determine report acceptance and user-facing rank strictly from 0-100 verification engine
+        if assessment == "POTENTIAL_COORDINATED_ABUSE" or abuse_risk >= 60.0:
+            is_accepted = False
+            trust_rank = "REJECTED"
+            primary_reason = "Rejected: Critical abuse risk or coordinated manipulation detected"
+        elif credibility_score >= 70.0:
+            is_accepted = True
+            trust_rank = "MOST_LIKELY_SCAM"
+            primary_reason = "Most Likely Scam: High-confidence credible complaint"
+        elif credibility_score >= 40.0:
+            is_accepted = True
+            trust_rank = "LIKELY_SCAM"
+            primary_reason = "Likely Scam: Corroborated scam complaint"
+        else:
+            # Low credibility (< 40.0) or awaiting corroboration -> kept in unverified observation queue
+            is_accepted = True
+            trust_rank = "UNVERIFIED"
+            primary_reason = "Unverified: Awaiting corroboration or supporting evidence"
+
+        # Explainable score breakdown for UI and moderator inspection
+        breakdown = [
+            f"Evidence Quality: {verification_data.get('evidence_quality_score', 0.0):.1f} / 30.0 pts",
+            f"Independent Corroboration: {verification_data.get('verification_data', {}).get('corroboration_score', 0.0):.1f} / 25.0 pts",
+            f"Description Quality: {verification_data.get('verification_data', {}).get('nlp_completeness', 0.0):.1f} / 15.0 pts",
+            f"Reporter Reliability: {verification_data.get('verification_data', {}).get('reporter_reliability', 0.0):.1f} / 15.0 pts",
+            f"Behavioral Consistency: {verification_data.get('verification_data', {}).get('behavior_score', 0.0):.1f} / 15.0 pts",
+        ]
+        for rc in verification_data.get("reason_codes", []):
+            breakdown.append(f"Signal: {rc}")
+
         return {
             "is_accepted": is_accepted,
             "is_merged": is_merged,
-            "trust_score": score,
+            "trust_score": round(credibility_score, 1),
             "trust_rank": trust_rank,
             "trust_reason": primary_reason,
             "extracted_utr": extracted_utr,
@@ -480,13 +366,13 @@ class TrustEngine:
             "payment_amount_match": ocr_res.get("payment_amount_match"),
             "extracted_amount": ocr_res.get("extracted_amount"),
             "score_breakdown": breakdown,
-            "credibility_score": verification_data["credibility_score"],
-            "abuse_risk_score": verification_data["abuse_risk_score"],
-            "confidence_level": verification_data["confidence_level"],
-            "internal_assessment": verification_data["internal_assessment"],
-            "reason_codes": verification_data["reason_codes"],
-            "evidence_quality_score": verification_data["evidence_quality_score"],
-            "nlp_detected_category": verification_data["nlp_detected_category"],
+            "credibility_score": credibility_score,
+            "abuse_risk_score": abuse_risk,
+            "confidence_level": confidence_level,
+            "internal_assessment": assessment,
+            "reason_codes": verification_data.get("reason_codes", []),
+            "evidence_quality_score": verification_data.get("evidence_quality_score", 0.0),
+            "nlp_detected_category": verification_data.get("nlp_detected_category"),
             "verification_data": verification_data
         }
 
@@ -611,42 +497,41 @@ class TrustEngine:
             scam_type_counts[r.scam_type] = scam_type_counts.get(r.scam_type, 0) + 1
         primary_scam = max(scam_type_counts.items(), key=lambda x: x[1])[0] if scam_type_counts else "other"
 
-        # Calculate Aggregate Trust Score across accepted reports
-        max_report_score = max(r.trust_score for r in accepted_reports) if accepted_reports else 0.0
-        
-        # Accepted reports have at least baseline unverified score (2.5)
-        aggregate_score = max(2.5, max_report_score)
+        # Calculate Aggregate Trust Score across accepted reports (0.0 to 100.0)
+        max_report_score = max((r.credibility_score or r.trust_score or 0.0) for r in accepted_reports) if accepted_reports else 0.0
+        aggregate_score = max_report_score
 
         if has_abuse_cluster:
             # Coordinated attacks or fake accounts are discounted and capped at Unverified
-            aggregate_score = min(3.5, aggregate_score)
-        elif distinct_reporter_count >= 3 and distinct_ips >= 2:
-            aggregate_score = max(aggregate_score, 7.5) # Reaches Most Likely Scam
-        elif distinct_reporter_count >= 2:
-            aggregate_score = max(aggregate_score, 5.0) # Reaches Likely Scam
+            aggregate_score = min(35.0, aggregate_score)
+        elif distinct_reporter_count >= 3 and distinct_ips >= 2 and not has_challenge:
+            aggregate_score = max(aggregate_score, 75.0) # Reaches Most Likely Scam
+        elif distinct_reporter_count >= 2 and not has_challenge:
+            aggregate_score = max(aggregate_score, 50.0) # Reaches Likely Scam
+        else:
+            aggregate_score = max(25.0, aggregate_score)
 
         # If in external DB
-        if normalized_value in EXTERNAL_SCAM_DATABASE and not has_abuse_cluster:
-            aggregate_score = max(aggregate_score, 8.0)
+        if normalized_value in EXTERNAL_SCAM_DATABASE and not has_abuse_cluster and not has_challenge:
+            aggregate_score = max(aggregate_score, 85.0)
 
         # Active dispute immunity: cap at Unverified while under dispute
         if has_challenge:
-            aggregate_score = min(3.5, aggregate_score)
+            aggregate_score = min(35.0, aggregate_score)
 
         # Map to Public User-Facing Ranks:
-        # < 2.5 -> REJECTED (handled earlier if accepted_count == 0)
-        # 2.5 - 4 -> UNVERIFIED ("Unverified")
-        # 4 - 7 -> LIKELY_SCAM ("Likely Scam")
-        # 7+ -> MOST_LIKELY_SCAM ("Most Likely Scam")
-        if aggregate_score < 4.0:
+        # < 40.0   -> UNVERIFIED ("Unverified")
+        # 40 - 70  -> LIKELY_SCAM ("Likely Scam")
+        # >= 70.0  -> MOST_LIKELY_SCAM ("Most Likely Scam")
+        if aggregate_score < 40.0:
             rank = "UNVERIFIED"
             user_facing = "Unverified"
             api_verdict = "SUSPICIOUS"
-        elif 4.0 <= aggregate_score < 7.0:
+        elif 40.0 <= aggregate_score < 70.0:
             rank = "LIKELY_SCAM"
             user_facing = "Likely Scam"
             api_verdict = "SUSPICIOUS"
-        else: # aggregate_score >= 7.0
+        else: # aggregate_score >= 70.0
             rank = "MOST_LIKELY_SCAM"
             user_facing = "Most Likely Scam"
             # As per PRD & Public Lookup Safety Rules:

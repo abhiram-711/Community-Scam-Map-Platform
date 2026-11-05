@@ -173,6 +173,12 @@ def calculate_independent_corroboration(
         score += min(5.0, len(distinct_utrs) * 2.5)
         reason_codes.append(f"CORR_MULTI_UTR_CONFIRMED_{len(distinct_utrs)}")
 
+    # External intelligence database corroboration (e.g. CERT-In / I4C verified alerts)
+    from backend.app.verified_data import EXTERNAL_SCAM_DATABASE
+    if identifier in EXTERNAL_SCAM_DATABASE:
+        score = max(score, 25.0)
+        reason_codes.append(f"CORR_EXTERNAL_INTELLIGENCE_CONFIRMED: {EXTERNAL_SCAM_DATABASE[identifier]}")
+
     corroboration_score = max(0.0, min(25.0, score))
 
     return CorroborationResult(

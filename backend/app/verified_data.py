@@ -51,3 +51,11 @@ REPORT_CHANNELS = [
     "UPI request",
     "Something else"
 ]
+
+# Known national cybercrime intelligence database / advisories
+EXTERNAL_SCAM_DATABASE: Dict[str, str] = {
+    "+919876543210": "Digital arrest mule syndicate (CERT-In / I4C Alert)",
+    "+919123456780": "Part-time task deposit mule ring",
+    "fastloan@paytm": "Predatory instant loan extortion VPA",
+    "https://sbi-kyc.in": "Malicious phishing clone (TRAI Takedown List)"
+}
