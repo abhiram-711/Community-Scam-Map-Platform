@@ -9,10 +9,40 @@ export const AlertsPage = () => {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [detectingLoc, setDetectingLoc] = useState(false);
 
   useEffect(() => {
     fetchAlerts(pincode);
   }, []);
+
+  const detectMyLocation = () => {
+    if (!navigator.geolocation) {
+      setError("Geolocation is not supported by your browser.");
+      return;
+    }
+    setDetectingLoc(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const nearest = await api.detectArea(pos.coords.latitude, pos.coords.longitude);
+          if (nearest && nearest.pincode) {
+            setPincode(nearest.pincode);
+            fetchAlerts(nearest.pincode);
+          }
+        } catch (err) {
+          setError("Failed to resolve nearest community area.");
+        } finally {
+          setDetectingLoc(false);
+        }
+      },
+      (err) => {
+        setDetectingLoc(false);
+        setError("Location permission was denied or unavailable.");
+      },
+      { timeout: 7000, enableHighAccuracy: false }
+    );
+  };
 
   const fetchAlerts = async (targetPin) => {
     if (!targetPin || targetPin.trim().length !== 6) return;
@@ -58,6 +88,15 @@ export const AlertsPage = () => {
           />
           <button type="submit" className="btn btn-primary" disabled={loading} style={{ padding: "0 24px", height: "46px" }}>
             {loading ? "Checking Alerts..." : "🔍 Inspect Alerts"}
+          </button>
+          <button
+            type="button"
+            onClick={detectMyLocation}
+            disabled={detectingLoc || loading}
+            className="btn btn-outline"
+            style={{ display: "inline-flex", alignItems: "center", gap: "6px", height: "46px", padding: "0 18px", fontWeight: 600 }}
+          >
+            {detectingLoc ? "Detecting..." : "📍 Near Me"}
           </button>
         </form>
 

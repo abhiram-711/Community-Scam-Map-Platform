@@ -12,10 +12,44 @@ export const MapPage = () => {
   const [clusters, setClusters] = useState([]);
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState("map"); // "map" or "list"
+  const [detectingLoc, setDetectingLoc] = useState(false);
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
+
+  const detectMyLocation = () => {
+    if (!navigator.geolocation) {
+      alert("Geolocation is not supported by your browser.");
+      return;
+    }
+    setDetectingLoc(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const nearest = await api.detectArea(pos.coords.latitude, pos.coords.longitude);
+          if (nearest && nearest.pincode) {
+            setPincodeFilter(nearest.pincode);
+            if (typeof setActivePincode === "function") {
+              setActivePincode(nearest.pincode);
+            }
+            if (mapInstanceRef.current && nearest.latitude && nearest.longitude) {
+              mapInstanceRef.current.flyTo([nearest.latitude, nearest.longitude], 13);
+            }
+          }
+        } catch (err) {
+          console.warn("Failed to detect area:", err);
+        } finally {
+          setDetectingLoc(false);
+        }
+      },
+      (err) => {
+        setDetectingLoc(false);
+        console.warn("Location permission denied/unavailable:", err.message);
+      },
+      { timeout: 7000, enableHighAccuracy: false }
+    );
+  };
 
   // Load map data
   useEffect(() => {
@@ -220,7 +254,28 @@ export const MapPage = () => {
         {/* Filters Bar */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", background: "var(--bg-subtle)", padding: "16px", borderRadius: "var(--radius)", border: "1px solid var(--border-color)" }}>
           <div>
-            <label className="form-label" style={{ fontSize: "13.5px" }}>Filter PIN Code (Optional)</label>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+              <label className="form-label" style={{ fontSize: "13.5px", margin: 0 }}>Filter PIN Code (Optional)</label>
+              <button
+                type="button"
+                onClick={detectMyLocation}
+                disabled={detectingLoc}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--brand-primary)",
+                  cursor: "pointer",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: 0
+                }}
+              >
+                {detectingLoc ? "Detecting..." : "📍 Near Me"}
+              </button>
+            </div>
             <input
               type="text"
               placeholder="e.g. 560102 or leave blank"

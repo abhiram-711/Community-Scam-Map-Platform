@@ -4,7 +4,7 @@ import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
 
 export const ReportPage = () => {
-  const { t, activePincode } = useApp();
+  const { t, activePincode, setActivePincode } = useApp();
 
   const [identifierType, setIdentifierType] = useState("phone");
   const [identifierValue, setIdentifierValue] = useState("");
@@ -85,6 +85,9 @@ export const ReportPage = () => {
       setPincode(selectedPin);
       setDetectedLocality(areaMatch.label.split(" (")[0]);
       setLocationStatus("granted");
+      if (typeof setActivePincode === "function") {
+        setActivePincode(selectedPin);
+      }
     }
   };
 
@@ -197,17 +200,22 @@ export const ReportPage = () => {
       let resolvedLocality = null;
 
       // 1. Fast local resolution via Backend detectArea (Appendix B 25 official areas)
+      let nearestAnchor = null;
       try {
         const nearest = await api.detectArea(latitude, longitude);
         if (nearest && nearest.pincode) {
-          resolvedPincode = nearest.pincode;
-          resolvedLocality = `${nearest.area}, ${nearest.city}`;
+          nearestAnchor = nearest;
+          // If within 40 km of an official area anchor, use it directly
+          if (nearest.distance_km <= 40) {
+            resolvedPincode = nearest.pincode;
+            resolvedLocality = `${nearest.area}, ${nearest.city}`;
+          }
         }
       } catch (err) {
         console.warn("Backend detectArea failed, trying Nominatim", err);
       }
 
-      // 2. Fallback to OpenStreetMap Nominatim reverse geocoding if needed
+      // 2. OpenStreetMap Nominatim reverse geocoding if further away or local hub not close
       if (!resolvedPincode) {
         try {
           const resp = await fetch(
@@ -229,10 +237,19 @@ export const ReportPage = () => {
         }
       }
 
+      // 3. Fallback to closest anchor if Nominatim didn't return a 6-digit postal code
+      if (!resolvedPincode && nearestAnchor) {
+        resolvedPincode = nearestAnchor.pincode;
+        resolvedLocality = `${nearestAnchor.area}, ${nearestAnchor.city}`;
+      }
+
       if (resolvedPincode) {
         setPincode(resolvedPincode);
         setDetectedLocality(resolvedLocality || `Area PIN ${resolvedPincode}`);
         setLocationStatus("granted");
+        if (typeof setActivePincode === "function") {
+          setActivePincode(resolvedPincode);
+        }
       } else {
         setPincode(activePincode || "560102");
         setDetectedLocality("HSR Layout, Bengaluru (Default Fallback)");
