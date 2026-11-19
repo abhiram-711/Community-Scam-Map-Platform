@@ -90,7 +90,7 @@ def analyze_screenshot(payload: OCRAnalyzeRequest, db: Session = Depends(get_db)
                     "detected": detected_val,
                     "claimed": claimed,
                     "score_impact": -1.0,
-                    "message": f"Mismatch: Receipt shows ₹{detected_val:,.2f}, but you entered ₹{claimed:,.2f}. (-1.0 Penalty)"
+                    "message": f"Mismatch: Receipt shows ₹{detected_val:,.2f}, but you entered ₹{claimed:,.2f}. (-1.0 Score Penalty)"
                 }
         else:
             amount_match_res = {
@@ -128,14 +128,24 @@ def analyze_screenshot(payload: OCRAnalyzeRequest, db: Session = Depends(get_db)
                     matched_p = p
                     break
 
+            call_ctx = analysis.get("call_log_context", {})
             if matched_p:
-                phone_match_res = {
-                    "status": "MATCH",
-                    "detected": f"+91 {matched_p}",
-                    "reported": id_val,
-                    "score_impact": 1.0,
-                    "message": f"Verified: Call log phone ({matched_p}) matches reported scammer phone! (+1.0 Trust Score)"
-                }
+                if call_ctx.get("is_established_personal_contact"):
+                    phone_match_res = {
+                        "status": "PERSONAL_DISPUTE",
+                        "detected": f"+91 {matched_p}",
+                        "reported": id_val,
+                        "score_impact": -4.0,
+                        "message": f"⚠️ Discrepancy Flagged: {call_ctx.get('established_contact_reason')}"
+                    }
+                else:
+                    phone_match_res = {
+                        "status": "MATCH",
+                        "detected": f"+91 {matched_p}",
+                        "reported": id_val,
+                        "score_impact": 1.0,
+                        "message": f"Verified: Call log phone ({matched_p}) matches reported scammer phone! (+1.0 Trust Score)"
+                    }
             else:
                 detected_phone = phones[0]
                 phone_match_res = {

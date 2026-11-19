@@ -123,10 +123,10 @@ def extract_amounts(text: str) -> List[float]:
 
     amounts = []
 
-    # Priority 1: Amounts preceded by currency symbols or payment keywords
+    # Priority 1: Amounts preceded by currency symbols, OCR symbol variants (₹, ?, Z), or payment keywords
     curr_patterns = [
-        r"(?:₹|Rs\.?|INR)[\s:]*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)",
-        r"(?:Paid|Debited|Amount|Amt|Total|Sent|Transfer(?:red)?)[:\s=]*₹?[\s:]*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)",
+        r"(?:[₹\?Z]|Rs\.?|INR)[\s:]*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)",
+        r"(?:Paid|Debited|Amount|Amt|Total|Sent|Transfer(?:red)?)[:\s=]*[₹\?Z]?[\s:]*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)",
     ]
 
     for pat in curr_patterns:
@@ -135,6 +135,10 @@ def extract_amounts(text: str) -> List[float]:
             try:
                 val = float(raw)
                 if 1.0 <= val <= 5000000.0:  # Sensible range for UPI/retail transfers
+                    # If whole number ending in 00 without decimal (e.g. 20000 where .00 was omitted by OCR)
+                    if val >= 100.0 and val % 100 == 0:
+                        paise_val = val / 100.0
+                        amounts.append(paise_val)
                     amounts.append(val)
             except ValueError:
                 pass
@@ -189,6 +193,68 @@ def extract_utrs(text: str) -> List[str]:
     return result
 
 
+def analyze_call_log_context(text: str, lines: List[str]) -> Dict[str, Any]:
+    """
+    Analyzes call log screenshot text and lines for interpersonal communication indicators:
+    - Saved contact names (non-number title line)
+    - Multi-day call frequency (Monday, Tuesday, etc.)
+    - Routine talk durations (e.g. 25s, 1m 20s)
+    """
+    UI_WORDS = {
+        "older", "today", "yesterday", "incoming", "outgoing", "missed", "call", "calls",
+        "mobile", "sim", "details", "message", "recents", "search", "history", "edit",
+        "block", "clear", "cancel", "done", "phone", "contact", "contacts", "hd", "am", "pm",
+        "inonminrl", "rall"
+    }
+
+    # 1. Discover saved contact name
+    saved_contact_name = None
+    for line in lines[:8]:
+        trimmed = line.strip()
+        if not trimmed or re.match(r"^\d{1,2}:\d{2}", trimmed):
+            continue
+        words = [w for w in re.findall(r"[A-Za-z]+", trimmed)]
+        lower_words = {w.lower() for w in words}
+        if words and not lower_words.issubset(UI_WORDS):
+            # Must not be a phone number line or pure day of week
+            if not re.search(r"\d{10}", trimmed) and not any(d in lower_words for d in ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]):
+                saved_contact_name = trimmed
+                break
+
+    # 2. Extract days of week
+    days_found = list(dict.fromkeys(re.findall(r"\b(Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b", text, re.IGNORECASE)))
+
+    # 3. Extract call entries / timestamps / durations
+    timestamps = re.findall(r"\b\d{1,2}[:\.]\d{2}\s*(?:am|pm)\b", text, re.IGNORECASE)
+    durations = re.findall(r"\b(?:\d+m\s*)?\d+[sS]\b", text)
+    call_entries_count = max(len(timestamps), len(durations), len(re.findall(r"incoming\s*call", text, re.IGNORECASE)))
+
+    # Determine if this represents an established personal contact / interpersonal relationship
+    is_established = False
+    reasons = []
+
+    if len(days_found) >= 2 or (saved_contact_name and call_entries_count >= 2) or call_entries_count >= 4:
+        is_established = True
+        desc_parts = []
+        if saved_contact_name:
+            desc_parts.append(f"saved contact '{saved_contact_name}'")
+        if days_found:
+            desc_parts.append(f"calls across {len(days_found)} days ({', '.join(days_found)})")
+        if durations:
+            desc_parts.append(f"{len(durations)} recorded call durations ({', '.join(durations[:3])})")
+        all_desc = " with ".join(desc_parts)
+        reasons.append(f"Call log shows {all_desc}, indicating an established interpersonal relationship or personal dispute rather than a cold scam call.")
+
+    return {
+        "saved_contact_name": saved_contact_name,
+        "call_days": days_found,
+        "call_durations": durations,
+        "call_entries_count": call_entries_count,
+        "is_established_personal_contact": is_established,
+        "established_contact_reason": "; ".join(reasons) if reasons else None
+    }
+
+
 def analyze_image_evidence(image_data: str) -> Dict[str, Any]:
     """
     Full OCR pipeline for uploaded screenshot evidence.
@@ -202,6 +268,7 @@ def analyze_image_evidence(image_data: str) -> Dict[str, Any]:
     senders = extract_sms_sender_ids(text)
     amounts = extract_amounts(text)
     utrs = extract_utrs(text)
+    call_context = analyze_call_log_context(text, lines)
 
     return {
         "success": ocr_res.get("success", False),
@@ -211,5 +278,6 @@ def analyze_image_evidence(image_data: str) -> Dict[str, Any]:
         "sender_ids": senders,
         "amounts": amounts,
         "utrs": utrs,
+        "call_log_context": call_context,
         "error": ocr_res.get("error")
     }

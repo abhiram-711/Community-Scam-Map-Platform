@@ -320,10 +320,23 @@ export const ReportPage = () => {
       const targetClean = currentVal.replace(/\D/g, "").slice(-10);
       if (phones.length > 0) {
         const found = phones.find((p) => p.replace(/\D/g, "").slice(-10) === targetClean);
+        const isDispute = ocrRes.phone_match?.status === "PERSONAL_DISPUTE";
         if (found) {
-          setCommPhoneStatus({ match: true, detected: `+91 ${found}`, ocrText: ocrRes.ocr_text });
+          setCommPhoneStatus({
+            match: isDispute ? false : true,
+            status: ocrRes.phone_match?.status,
+            message: ocrRes.phone_match?.message,
+            detected: `+91 ${found}`,
+            ocrText: ocrRes.ocr_text
+          });
         } else {
-          setCommPhoneStatus({ match: false, detected: `+91 ${phones[0]}`, ocrText: ocrRes.ocr_text });
+          setCommPhoneStatus({
+            match: false,
+            status: ocrRes.phone_match?.status,
+            message: ocrRes.phone_match?.message,
+            detected: `+91 ${phones[0]}`,
+            ocrText: ocrRes.ocr_text
+          });
         }
       } else {
         setCommPhoneStatus({ match: null, detected: null, ocrText: ocrRes.ocr_text, noPhoneFound: true });
@@ -622,8 +635,8 @@ export const ReportPage = () => {
                     borderRadius: "8px",
                     fontSize: "12px",
                     fontWeight: 800,
-                    background: (submissionResult?.assessment === "CREDIBLE") ? "#dcfce7" : (submissionResult?.assessment === "POTENTIAL_COORDINATED_ABUSE") ? "#fee2e2" : "#fef9c3",
-                    color: (submissionResult?.assessment === "CREDIBLE") ? "#166534" : (submissionResult?.assessment === "POTENTIAL_COORDINATED_ABUSE") ? "#991b1b" : "#854d0e"
+                    background: (submissionResult?.assessment === "CREDIBLE") ? "#dcfce7" : (submissionResult?.assessment === "POTENTIAL_COORDINATED_ABUSE" || submissionResult?.assessment === "SUSPICIOUS") ? "#fee2e2" : "#fef9c3",
+                    color: (submissionResult?.assessment === "CREDIBLE") ? "#166534" : (submissionResult?.assessment === "POTENTIAL_COORDINATED_ABUSE" || submissionResult?.assessment === "SUSPICIOUS") ? "#991b1b" : "#854d0e"
                   }}>
                     {submissionResult?.assessment?.replace(/_/g, " ") || "UNDER OBSERVATION"}
                   </span>
@@ -632,13 +645,26 @@ export const ReportPage = () => {
                     borderRadius: "8px",
                     fontSize: "12px",
                     fontWeight: 800,
-                    background: submissionResult?.trust_rank === "MOST_LIKELY_SCAM" ? "#fee2e2" : submissionResult?.trust_rank === "LIKELY_SCAM" ? "#ffedd5" : "#f1f5f9",
-                    color: submissionResult?.trust_rank === "MOST_LIKELY_SCAM" ? "#991b1b" : submissionResult?.trust_rank === "LIKELY_SCAM" ? "#9a3412" : "#475569"
+                    background: submissionResult?.trust_rank === "MOST_LIKELY_SCAM" ? "#fee2e2" : submissionResult?.trust_rank === "LIKELY_SCAM" ? "#ffedd5" : submissionResult?.trust_rank === "REJECTED" ? "#fee2e2" : "#f1f5f9",
+                    color: submissionResult?.trust_rank === "MOST_LIKELY_SCAM" ? "#991b1b" : submissionResult?.trust_rank === "LIKELY_SCAM" ? "#9a3412" : submissionResult?.trust_rank === "REJECTED" ? "#991b1b" : "#475569"
                   }}>
                     Rank: {submissionResult?.trust_rank?.replace(/_/g, " ") || "UNVERIFIED"}
                   </span>
                 </div>
               </div>
+
+              {/* Suspicious / Rejected Alert Banner */}
+              {submissionResult?.trust_rank === "REJECTED" && (
+                <div style={{ background: "#fef2f2", border: "1.5px solid #f87171", padding: "12px 16px", borderRadius: "8px", marginTop: "12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, color: "#991b1b", fontSize: "13.5px" }}>
+                    <span>🚫</span>
+                    <span>Report Flagged as Suspicious / Rejected from Public Scam Statistics</span>
+                  </div>
+                  <div style={{ fontSize: "12.5px", color: "#b91c1c", marginTop: "4px", lineHeight: "1.5" }}>
+                    Automated verification detected critical inconsistencies in this submission (such as receipt amount mismatch, an established personal contact call history, or implausible typology losses). To protect platform integrity against personal disputes or fabricated claims, this report has been quarantined.
+                  </div>
+                </div>
+              )}
 
               {/* Progress bar */}
               <div style={{ width: "100%", height: "8px", background: "#e2e8f0", borderRadius: "999px", overflow: "hidden" }}>
@@ -1360,12 +1386,14 @@ export const ReportPage = () => {
                         borderRadius: "8px",
                         fontSize: "12.5px",
                         fontWeight: 600,
-                        background: commPhoneStatus.match === true ? "#f0fdf4" : (commPhoneStatus.match === false ? "#fef2f2" : "#f8fafc"),
-                        border: `1px solid ${commPhoneStatus.match === true ? "#bbf7d0" : (commPhoneStatus.match === false ? "#fecaca" : "#e2e8f0")}`,
-                        color: commPhoneStatus.match === true ? "#166534" : (commPhoneStatus.match === false ? "#991b1b" : "#64748b")
+                        background: commPhoneStatus.status === "PERSONAL_DISPUTE" ? "#fef2f2" : (commPhoneStatus.match === true ? "#f0fdf4" : (commPhoneStatus.match === false ? "#fef2f2" : "#f8fafc")),
+                        border: `1px solid ${commPhoneStatus.status === "PERSONAL_DISPUTE" ? "#fecaca" : (commPhoneStatus.match === true ? "#bbf7d0" : (commPhoneStatus.match === false ? "#fecaca" : "#e2e8f0"))}`,
+                        color: commPhoneStatus.status === "PERSONAL_DISPUTE" ? "#991b1b" : (commPhoneStatus.match === true ? "#166534" : (commPhoneStatus.match === false ? "#991b1b" : "#64748b"))
                       }}
                     >
-                      {commPhoneStatus.match === true ? (
+                      {commPhoneStatus.status === "PERSONAL_DISPUTE" ? (
+                        <span>{commPhoneStatus.message || "⚠️ Discrepancy Flagged: Call log shows an established contact with multi-day call history, indicating a personal dispute rather than a cold scam call."}</span>
+                      ) : commPhoneStatus.match === true ? (
                         <span>✓ Call Log Match: Extracted number ({commPhoneStatus.detected}) matches reported number (+4.0 Evidence Points)</span>
                       ) : commPhoneStatus.match === false ? (
                         <span>⚠️ Call Log Mismatch: Image displays ({commPhoneStatus.detected}), but reported identifier is ({identifierValue || "not specified"}) (-6.0 Evidence Penalty)</span>

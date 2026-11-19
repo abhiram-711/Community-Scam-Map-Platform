@@ -72,10 +72,61 @@ try {
     foreach ($line in $ocrResult.Lines) {
         $lines += $line.Text
     }
+    $fullText = $ocrResult.Text
+
+    # Secondary hero-region pass for tall smartphone payment screenshots (UPI hero amounts)
+    if ($decoder.PixelHeight -gt 500 -and ($decoder.PixelHeight / $decoder.PixelWidth) -gt 1.4) {
+        try {
+            Add-Type -AssemblyName System.Drawing
+            $heroBmp = $null
+            if ($ImagePath -and (Test-Path $ImagePath)) {
+                $rawImg = [System.Drawing.Bitmap]::FromFile($ImagePath)
+                $cropY = [int]($rawImg.Height * 0.10)
+                $cropH = [int]($rawImg.Height * 0.16)
+                $rect = New-Object System.Drawing.Rectangle(0, $cropY, $rawImg.Width, $cropH)
+                $cropImg = $rawImg.Clone($rect, $rawImg.PixelFormat)
+                $msCrop = New-Object System.IO.MemoryStream
+                $cropImg.Save($msCrop, [System.Drawing.Imaging.ImageFormat]::Png)
+                $cropBytes = $msCrop.ToArray()
+                $rawImg.Dispose()
+                $cropImg.Dispose()
+                $msCrop.Dispose()
+                $cropRas = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream((New-Object System.IO.MemoryStream(,$cropBytes)))
+                $cropDec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($cropRas)) ([Windows.Graphics.Imaging.BitmapDecoder])
+                $heroBmp = Await ($cropDec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+            } elseif ($bytes) {
+                $rawImg = [System.Drawing.Bitmap]::FromStream((New-Object System.IO.MemoryStream(,$bytes)))
+                $cropY = [int]($rawImg.Height * 0.10)
+                $cropH = [int]($rawImg.Height * 0.16)
+                $rect = New-Object System.Drawing.Rectangle(0, $cropY, $rawImg.Width, $cropH)
+                $cropImg = $rawImg.Clone($rect, $rawImg.PixelFormat)
+                $msCrop = New-Object System.IO.MemoryStream
+                $cropImg.Save($msCrop, [System.Drawing.Imaging.ImageFormat]::Png)
+                $cropBytes = $msCrop.ToArray()
+                $rawImg.Dispose()
+                $cropImg.Dispose()
+                $msCrop.Dispose()
+                $cropRas = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream((New-Object System.IO.MemoryStream(,$cropBytes)))
+                $cropDec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($cropRas)) ([Windows.Graphics.Imaging.BitmapDecoder])
+                $heroBmp = Await ($cropDec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+            }
+            if ($null -ne $heroBmp) {
+                $heroOcr = Await ($engine.RecognizeAsync($heroBmp)) ([Windows.Media.Ocr.OcrResult])
+                foreach ($hl in $heroOcr.Lines) {
+                    if ($hl.Text -and -not ($lines -contains $hl.Text)) {
+                        $lines += $hl.Text
+                        $fullText += " " + $hl.Text
+                    }
+                }
+            }
+        } catch {
+            # Ignore hero crop error gracefully
+        }
+    }
 
     $res = @{
         success = $true
-        text = $ocrResult.Text
+        text = $fullText
         lines = $lines
     }
     Write-Output ($res | ConvertTo-Json -Compress)

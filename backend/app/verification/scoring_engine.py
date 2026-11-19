@@ -54,6 +54,7 @@ def calculate_trust_score(
         ev_is_neutral = evidence.is_neutral_no_evidence
         ev_has = evidence.has_evidence
         ev_inconsistencies = evidence.inconsistencies
+        ev_has_established_contact = getattr(evidence, "has_established_contact_history", False)
     else:
         ev_score = float(evidence.get("quality_score", 0.0) if isinstance(evidence, dict) else 0.0)
         ev_is_reused = bool(evidence.get("is_utr_reused", False) if isinstance(evidence, dict) else False)
@@ -62,6 +63,7 @@ def calculate_trust_score(
         ev_is_neutral = bool(evidence.get("is_neutral_no_evidence", False) if isinstance(evidence, dict) else False)
         ev_has = bool(evidence.get("has_evidence", False) if isinstance(evidence, dict) else False)
         ev_inconsistencies = evidence.get("inconsistencies", []) if isinstance(evidence, dict) else []
+        ev_has_established_contact = bool(evidence.get("has_established_contact_history", False) if isinstance(evidence, dict) else False)
 
     # Scale evidence score to configured evidence weight
     evidence_points = min(cfg.evidence_weight, (ev_score / 30.0) * cfg.evidence_weight)
@@ -71,6 +73,10 @@ def calculate_trust_score(
             reason_codes.append("EV_AMOUNT_MATCH_CONFIRMED")
         if ev_call_status == "MATCH":
             reason_codes.append("EV_CALL_LOG_MATCH_CONFIRMED")
+        if ev_amount_status == "MISMATCH":
+            reason_codes.append("EV_AMOUNT_MISMATCH_EXAGGERATED_OR_FABRICATED")
+        if ev_has_established_contact:
+            reason_codes.append("EV_ESTABLISHED_PERSONAL_CONTACT_DISPUTE")
     else:
         reason_codes.append("EV_NO_ATTACHED_EVIDENCE_NEUTRAL")
 
@@ -165,28 +171,42 @@ def calculate_trust_score(
     # Sum total Credibility Score (0.0 to 100.0)
     raw_credibility = evidence_points + corroboration_points + description_points + reporter_points + behavior_points
     
-    # Inconsistencies or reused receipts deduct from credibility
+    # Inconsistencies, amount mismatches, personal contact histories or reused receipts deduct from credibility
     if ev_is_reused:
         raw_credibility = max(0.0, raw_credibility - 40.0)
         abuse_risk = min(100.0, abuse_risk + 50.0)
         reason_codes.append("ABUSE_STOLEN_OR_REUSED_UTR_DEDUCTION")
 
-    credibility_score = max(0.0, min(100.0, raw_credibility))
+    if ev_amount_status == "MISMATCH":
+        raw_credibility = max(0.0, raw_credibility - 35.0)
+        abuse_risk = min(100.0, abuse_risk + 40.0)
+        reason_codes.append("ABUSE_AMOUNT_MISMATCH_DEDUCTION")
+
+    if ev_has_established_contact:
+        raw_credibility = max(0.0, raw_credibility - 35.0)
+        abuse_risk = min(100.0, abuse_risk + 40.0)
+        reason_codes.append("ABUSE_PERSONAL_RELATIONSHIP_HISTORY_DEDUCTION")
 
     # --- Assessment Categorization (Section 8) ---
     # POTENTIAL_COORDINATED_ABUSE, SUSPICIOUS, LOW_CONFIDENCE, CREDIBLE, NEEDS_REVIEW
     if b_bombing or b_fake_acc or abuse_risk >= cfg.abuse_risk_critical or corr_signals:
         assessment = "POTENTIAL_COORDINATED_ABUSE"
-    elif ev_is_reused or abuse_risk >= cfg.abuse_risk_moderate or ev_amount_status == "MISMATCH" or ev_call_status == "MISMATCH":
+    elif ev_is_reused or abuse_risk >= cfg.abuse_risk_moderate or ev_amount_status == "MISMATCH" or ev_has_established_contact or ev_call_status == "MISMATCH":
         assessment = "SUSPICIOUS"
     elif nlp_contradictions or len(ev_inconsistencies) > 0:
         assessment = "NEEDS_REVIEW"
-    elif credibility_score >= cfg.credible_min_score and abuse_risk < 30.0:
+    elif raw_credibility >= cfg.credible_min_score and abuse_risk < 30.0:
         assessment = "CREDIBLE"
     else:
         # Genuine victim with no screenshots or first-time reporter: NEVER classified as fake!
         assessment = "LOW_CONFIDENCE"
         reason_codes.append("ASSESSMENT_AWAITING_INDEPENDENT_CORROBORATION")
+
+    # Strict Cap: Suspicious or Coordinated Abuse reports are hard-capped to <= 25.0 credibility
+    if assessment in ("SUSPICIOUS", "POTENTIAL_COORDINATED_ABUSE"):
+        credibility_score = max(0.0, min(25.0, raw_credibility))
+    else:
+        credibility_score = max(0.0, min(100.0, raw_credibility))
 
     # --- Confidence Level ---
     if credibility_score >= 70.0 and corr_distinct_reps >= 3 and ev_has:

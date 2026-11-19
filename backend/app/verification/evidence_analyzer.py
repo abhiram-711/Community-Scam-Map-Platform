@@ -29,6 +29,9 @@ class EvidenceAnalysisResult:
     amount_match_status: str = "NO_RECEIPT"  # MATCH, MISMATCH, INCONCLUSIVE, NO_RECEIPT
     call_log_match_status: str = "NO_CALL_LOG"  # MATCH, MISMATCH, INCONCLUSIVE, NO_CALL_LOG
     extracted_phone: Optional[str] = None
+    has_established_contact_history: bool = False
+    saved_contact_name: Optional[str] = None
+    call_log_context: Optional[Dict[str, Any]] = None
     inconsistencies: List[str] = field(default_factory=list)
     verification_status: str = "UNVERIFIED"  # CORROBORATED, UNVERIFIED, SUSPICIOUS_TAMPERED
     is_neutral_no_evidence: bool = False
@@ -156,11 +159,22 @@ def analyze_evidence(
         amount_match_status = "NO_RECEIPT"
 
     # B. Process Communication / Call Log Screenshot
+    has_established_contact_history = False
+    saved_contact_name = None
+    call_log_context = None
+
     if has_comm:
         comm_data = str(communication_screenshot or "")
         comm_analysis = analyze_image_evidence(comm_data)
         detected_phones = comm_analysis.get("phones", [])
         detected_senders = comm_analysis.get("sender_ids", [])
+        call_log_context = comm_analysis.get("call_log_context", {})
+
+        if call_log_context.get("is_established_personal_contact"):
+            has_established_contact_history = True
+            saved_contact_name = call_log_context.get("saved_contact_name")
+            if call_log_context.get("established_contact_reason"):
+                inconsistencies.append(call_log_context["established_contact_reason"])
 
         if reported_identifier_type == "phone":
             reported_clean = re.sub(r"\D", "", str(reported_identifier_value))
@@ -198,6 +212,15 @@ def analyze_evidence(
                 )
     else:
         call_log_match_status = "NO_CALL_LOG"
+
+    # Check typology vs amount contradiction (e.g. Digital Arrest with micro-amounts)
+    clean_scam_type = (reported_scam_type or "").lower().replace("-", " ").replace("_", " ")
+    if "digital arrest" in clean_scam_type:
+        test_amt = claimed_amount or (extracted_amount or 0.0)
+        if 0 < test_amt < 1000:
+            inconsistencies.append(
+                f"Typology contradiction: Claimed loss of ₹{test_amt:,.2f} is implausible for organized Digital Arrest extortion, indicating an interpersonal dispute."
+            )
 
     # C. Validate UTR (12-Digit Structure + Julian Date 001-366) and Check for Reused / Stolen Receipts
     is_utr_valid = False
@@ -256,33 +279,38 @@ def analyze_evidence(
     # 2. Compute Evidence Quality Score (0.0 to 30.0)
     score = 0.0
 
-    # Base points for attaching screenshots
-    if has_payment:
-        score += 8.0
-    if has_comm:
-        score += 6.0
+    # Strict penalty: If receipt amount mismatches or established personal contact is detected,
+    # the evidence is fraudulent, exaggerated, or reflects a personal grudge. Score must be ZERO.
+    is_discredited_evidence = (
+        is_utr_reused or 
+        amount_match_status == "MISMATCH" or 
+        has_established_contact_history
+    )
 
-    # Bonuses for verified corroborating details
-    if is_utr_valid and not is_utr_reused:
-        score += 8.0  # Fresh valid 12-digit banking UTR
-    elif is_utr_valid and is_utr_reused:
-        score = 0.0  # Zero out evidence score for reused receipt
+    if not is_discredited_evidence:
+        # Base points for attaching screenshots
+        if has_payment:
+            score += 8.0
+        if has_comm:
+            score += 6.0
 
-    if amount_match_status == "MATCH":
-        score += 4.0
-    elif amount_match_status == "MISMATCH":
-        score = max(0.0, score - 6.0)
+        # Bonuses for verified corroborating details
+        if is_utr_valid:
+            score += 8.0  # Fresh valid 12-digit banking UTR
 
-    if call_log_match_status == "MATCH":
-        score += 4.0
-    elif call_log_match_status == "MISMATCH":
-        score = max(0.0, score - 6.0)
+        if amount_match_status == "MATCH":
+            score += 4.0
+
+        if call_log_match_status == "MATCH":
+            score += 4.0
+        elif call_log_match_status == "MISMATCH":
+            score = max(0.0, score - 6.0)
 
     # Cap score between 0.0 and 30.0
-    quality_score = max(0.0, min(30.0, score))
+    quality_score = 0.0 if is_discredited_evidence else max(0.0, min(30.0, score))
 
     # Overall verification status
-    if is_utr_reused or len(inconsistencies) >= 2:
+    if is_discredited_evidence or len(inconsistencies) >= 2:
         verification_status = "SUSPICIOUS_TAMPERED"
     elif quality_score >= 18.0:
         verification_status = "CORROBORATED"
@@ -301,6 +329,9 @@ def analyze_evidence(
         amount_match_status=amount_match_status,
         call_log_match_status=call_log_match_status,
         extracted_phone=extracted_phone,
+        has_established_contact_history=has_established_contact_history,
+        saved_contact_name=saved_contact_name,
+        call_log_context=call_log_context,
         inconsistencies=inconsistencies,
         verification_status=verification_status,
         is_neutral_no_evidence=False

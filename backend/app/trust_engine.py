@@ -327,10 +327,10 @@ class TrustEngine:
         confidence_level = verification_data.get("confidence_level", "LOW")
 
         # Determine report acceptance and user-facing rank strictly from 0-100 verification engine
-        if assessment == "POTENTIAL_COORDINATED_ABUSE" or abuse_risk >= 60.0:
+        if assessment in ("POTENTIAL_COORDINATED_ABUSE", "SUSPICIOUS") or abuse_risk >= 45.0:
             is_accepted = False
             trust_rank = "REJECTED"
-            primary_reason = "Rejected: Critical abuse risk or coordinated manipulation detected"
+            primary_reason = "Rejected: Critical abuse risk or suspicious evidence discrepancies detected"
         elif credibility_score >= 70.0:
             is_accepted = True
             trust_rank = "MOST_LIKELY_SCAM"
@@ -356,6 +356,16 @@ class TrustEngine:
         for rc in verification_data.get("reason_codes", []):
             breakdown.append(f"Signal: {rc}")
 
+        # Collect all forensic inconsistencies and narrative contradictions
+        inconsistencies = []
+        ev_res_obj = verification_data.get("evidence_result")
+        if ev_res_obj and hasattr(ev_res_obj, "inconsistencies"):
+            inconsistencies.extend(ev_res_obj.inconsistencies)
+        nlp_res_obj = verification_data.get("nlp_result")
+        if nlp_res_obj and hasattr(nlp_res_obj, "contradictions"):
+            inconsistencies.extend(nlp_res_obj.contradictions)
+        verification_data["inconsistencies"] = inconsistencies
+
         return {
             "is_accepted": is_accepted,
             "is_merged": is_merged,
@@ -375,6 +385,7 @@ class TrustEngine:
             "reason_codes": verification_data.get("reason_codes", []),
             "evidence_quality_score": verification_data.get("evidence_quality_score", 0.0),
             "nlp_detected_category": verification_data.get("nlp_detected_category"),
+            "inconsistencies": inconsistencies,
             "verification_data": verification_data
         }
 

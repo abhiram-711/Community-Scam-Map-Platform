@@ -136,8 +136,7 @@ class ComplaintVerificationService:
         # 0 - 100 mapped to 0.0 - 10.0 scale
         legacy_score = round(score_res.credibility_score / 10.0, 2)
         
-        # Determine acceptance:
-        # Rejected only if critical abuse detected or explicit stolen receipt/duplicate
+        # Determine acceptance and legacy rank:
         is_accepted = True
         if score_res.assessment == "POTENTIAL_COORDINATED_ABUSE" and (abuse_res.is_fake_accounts_cluster or abuse_res.is_self_duplication):
             # Coordinated abuse or self-duplicate spam
@@ -148,14 +147,18 @@ class ComplaintVerificationService:
             is_accepted = False
             legacy_rank = "REJECTED"
             primary_reason = "Rejected: Stolen or reused payment receipt detected"
+        elif score_res.assessment == "SUSPICIOUS" or evidence_res.amount_match_status == "MISMATCH" or getattr(evidence_res, "has_established_contact_history", False):
+            is_accepted = False
+            legacy_rank = "REJECTED"
+            primary_reason = "Rejected: Suspicious report flagged with evidence discrepancies or personal dispute indicators"
         elif score_res.credibility_score < 25.0 and abuse_res.abuse_risk_score >= 50.0:
             is_accepted = False
             legacy_rank = "REJECTED"
             primary_reason = "Rejected: Conflicting signals and high abuse risk"
-        elif score_res.credibility_score >= 70.0 and corroboration_res.distinct_reporters >= 3:
+        elif score_res.credibility_score >= 70.0 and corroboration_res.distinct_reporters >= 3 and score_res.assessment == "CREDIBLE":
             legacy_rank = "MOST_LIKELY_SCAM"
             primary_reason = "Most Likely Scam: High credibility multi-victim verification"
-        elif score_res.credibility_score >= 40.0:
+        elif score_res.credibility_score >= 40.0 and score_res.assessment not in ("SUSPICIOUS", "POTENTIAL_COORDINATED_ABUSE", "REJECTED"):
             legacy_rank = "LIKELY_SCAM"
             primary_reason = "Likely Scam: Corroborated with evidence"
         else:
