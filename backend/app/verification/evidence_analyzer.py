@@ -33,6 +33,30 @@ class EvidenceAnalysisResult:
     verification_status: str = "UNVERIFIED"  # CORROBORATED, UNVERIFIED, SUSPICIOUS_TAMPERED
     is_neutral_no_evidence: bool = False
 
+SPOOF_APP_INDICATORS = [
+    "fakepay", "spoofpay", "fake transaction", "prank payment",
+    "demo payment", "payment simulator", "spoof app", "test transaction"
+]
+
+def validate_banking_utr(utr: Optional[str]) -> Tuple[bool, Optional[str]]:
+    """
+    Validates standard 12-digit NPCI Banking UTR structure:
+    Format: YDDDXXXXXXXX
+    - Y: Year digit (0-9)
+    - DDD: Julian day of the year (001 to 366)
+    - XXXXXXXX: 8 numeric sequence digits
+    Returns (is_valid, error_reason)
+    """
+    if not utr or not re.match(r"^[0-9]{12}$", utr):
+        return False, "UTR must be exactly 12 numeric digits."
+    
+    julian_day_str = utr[1:4]
+    julian_day = int(julian_day_str)
+    if julian_day < 1 or julian_day > 366:
+        return False, f"Impossible Julian day ({julian_day_str}) in 12-digit UTR - indicates counterfeit or spoof app generator."
+        
+    return True, None
+
 def compute_evidence_hash(evidence_str: Optional[str]) -> Optional[str]:
     """Generates a cryptographic SHA-256 fingerprint of the uploaded screenshot or proof string."""
     if not evidence_str or len(evidence_str.strip()) < 30:
@@ -175,12 +199,22 @@ def analyze_evidence(
     else:
         call_log_match_status = "NO_CALL_LOG"
 
-    # C. Validate UTR and Check for Reused / Stolen Receipts across database
-    is_utr_valid = bool(extracted_utr and re.match(r"^[0-9]{12}$", extracted_utr))
+    # C. Validate UTR (12-Digit Structure + Julian Date 001-366) and Check for Reused / Stolen Receipts
+    is_utr_valid = False
     is_utr_reused = False
     reused_prior_report_id = None
 
-    if is_utr_valid and db:
+    is_12_digits = bool(extracted_utr and re.match(r"^[0-9]{12}$", extracted_utr))
+    if is_12_digits:
+        is_utr_valid = True
+        julian_str = extracted_utr[1:4]
+        julian_day = int(julian_str)
+        if julian_day < 1 or julian_day > 366:
+            inconsistencies.append(
+                f"12-digit reference {extracted_utr} has an atypical Julian day ({julian_str}) - flagged for spoof inspection"
+            )
+
+    if is_12_digits and db:
         query = db.query(Report).filter(Report.extracted_utr == extracted_utr)
         if current_report_id:
             query = query.filter(Report.report_id != current_report_id)
@@ -195,6 +229,29 @@ def analyze_evidence(
                 inconsistencies.append(
                     f"12-digit UTR {extracted_utr} was previously recorded in report {prior_report.report_id} (reused receipt detected)"
                 )
+
+    # D. Check for Duplicate Image Hash / Base64 Screenshot Collision across database
+    if has_payment and db:
+        dup_query = db.query(Report).filter(Report.payment_screenshot == payment_screenshot)
+        if current_report_id:
+            dup_query = dup_query.filter(Report.report_id != current_report_id)
+        prior_img_report = dup_query.first()
+        if prior_img_report and (
+            (current_reporter_id and prior_img_report.reporter_id != current_reporter_id) or
+            (prior_img_report.identifier_value != reported_identifier_value)
+        ):
+            is_utr_reused = True
+            inconsistencies.append(
+                f"Payment screenshot matches an earlier image submitted in report {prior_img_report.report_id} (duplicate evidence recycling detected)"
+            )
+
+    # E. Check for Known Spoof App Signatures in Evidence Text
+    combined_evidence_lower = (f"{payment_screenshot or ''} {communication_screenshot or ''}").lower()
+    for spoof_word in SPOOF_APP_INDICATORS:
+        if spoof_word in combined_evidence_lower:
+            inconsistencies.append(f"Detected counterfeit payment generator signature: '{spoof_word}'")
+            is_utr_valid = False
+            break
 
     # 2. Compute Evidence Quality Score (0.0 to 30.0)
     score = 0.0

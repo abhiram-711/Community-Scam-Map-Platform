@@ -30,6 +30,14 @@ class ReportResponse(BaseModel):
     report_id: str
     case_id: str
     merged: bool
+    credibility_score: Optional[float] = None
+    abuse_risk_score: Optional[float] = None
+    assessment: Optional[str] = None
+    confidence_level: Optional[str] = None
+    trust_rank: Optional[str] = None
+    reason_codes: List[str] = Field(default_factory=list)
+    inconsistencies: List[str] = Field(default_factory=list)
+    evidence_quality_score: Optional[float] = None
 
 # --- Lookup ---
 class EvidenceItem(BaseModel):

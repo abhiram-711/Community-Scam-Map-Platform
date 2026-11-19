@@ -34,6 +34,57 @@ export const ReportPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [submissionResult, setSubmissionResult] = useState(null);
+
+  // Real-time Narrative Heuristics (Technique 6, 8, 9)
+  const computeNarrativeFeedback = (text, claimedAmt, currChannel) => {
+    if (!text || text.trim().length === 0) return [];
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const count = words.length;
+    const lower = text.toLowerCase();
+
+    const feedbacks = [];
+    
+    // Contradiction: Loss mentioned in text vs 0 in amount (Technique 6)
+    const amtMentioned = lower.match(/(?:rs\.?|inr|₹|lost|paid|transferred|cheated me of)\s*[:=]?\s*([0-9,]+)/i);
+    const enteredAmt = parseFloat(claimedAmt) || 0;
+    if (amtMentioned && enteredAmt === 0) {
+      feedbacks.push({
+        type: "warning",
+        icon: "💡",
+        text: `You mentioned payment/loss in your story, but entered ₹0 above. Entering the exact figure allows automated receipt matching.`
+      });
+    }
+
+    // Contradiction: Channel mismatch (Technique 6)
+    if (lower.includes("video call") && currChannel === "Fake website") {
+      feedbacks.push({
+        type: "tip",
+        icon: "💡",
+        text: `You mentioned a video call, but selected 'Fake website'. For video impersonation (digital arrest), 'Phone call' or 'SMS or WhatsApp' is recommended.`
+      });
+    }
+
+    // Linguistic Specificity & Pretext Identification (Technique 8)
+    const scamKeywords = ["cbi", "arrest", "customs", "kyc", "otp", "upi", "qr", "refund", "telegram", "fedex", "parcel", "apk", "police", "court", "job", "lottery"];
+    const foundKeywords = scamKeywords.filter((k) => lower.includes(k));
+
+    if (count < 6) {
+      feedbacks.push({
+        type: "info",
+        icon: "📝",
+        text: `Brief description (${count} words). Adding details like imposter claims, dates, and account names boosts your credibility score.`
+      });
+    } else if (foundKeywords.length > 0) {
+      feedbacks.push({
+        type: "success",
+        icon: "✓",
+        text: `Scam pretexts identified (${foundKeywords.slice(0, 3).join(", ")}). Rich chronological details improve verification confidence.`
+      });
+    }
+
+    return feedbacks;
+  };
 
   const scamCategories = [
     { id: "digital-arrest", label: "Digital arrest (Fake Police Video Call)", icon: "👮" },
@@ -313,10 +364,21 @@ export const ReportPage = () => {
       }
     }
 
+    let isAtypicalJulian = false;
+    let julianDay = null;
+    if (detectedUtr && detectedUtr.length === 12 && /^\d{12}$/.test(detectedUtr)) {
+      julianDay = parseInt(detectedUtr.slice(1, 4), 10);
+      if (julianDay < 1 || julianDay > 366) {
+        isAtypicalJulian = true;
+      }
+    }
+
     setPaymentAmountStatus({
       match,
       detected: matchedAmt,
       utr: detectedUtr,
+      julianDay,
+      isAtypicalJulian,
       isDuplicateUtr: Boolean(utrStatus.is_duplicate),
       utrMessage: utrStatus.message,
       ocrText: ocrRes.ocr_text,
@@ -576,6 +638,7 @@ export const ReportPage = () => {
     try {
       const resp = await api.submitReport(payload);
       setSuccess(resp.merged ? t("reportSuccessMerged") : t("reportSuccess"));
+      setSubmissionResult(resp);
       setIdentifierValue("");
       setNote("");
       setAmountLost("");
@@ -607,16 +670,99 @@ export const ReportPage = () => {
         </div>
 
         {success ? (
-          <div style={{ background: "#ecfdf5", border: "1.5px solid #10b981", color: "#065f46", padding: "32px", borderRadius: "16px", textAlign: "center" }}>
-            <div style={{ fontSize: "44px", marginBottom: "12px" }}>✅</div>
-            <h2 style={{ fontSize: "1.5rem", fontWeight: 800, marginBottom: "8px" }}>Report Registered Safely</h2>
-            <p style={{ fontSize: "1.1rem", marginBottom: "24px", maxWidth: "600px", margin: "0 auto 24px" }}>{success}</p>
-            <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
-              <button onClick={() => setSuccess(null)} className="btn btn-outline">
+          <div style={{ background: "var(--bg-surface)", border: "1.5px solid #10b981", padding: "28px", borderRadius: "16px", textAlign: "left" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "16px" }}>
+              <span style={{ fontSize: "36px" }}>🛡️</span>
+              <div>
+                <h2 style={{ fontSize: "1.4rem", fontWeight: 800, margin: 0, color: "var(--text-main)" }}>Complaint Registered & Analyzed</h2>
+                <div style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: "2px" }}>
+                  Report ID: <code style={{ fontWeight: 700 }}>{submissionResult?.report_id}</code> | Case: <code style={{ fontWeight: 700 }}>{submissionResult?.case_id}</code>
+                </div>
+              </div>
+            </div>
+
+            {/* Credibility Score Meter */}
+            <div style={{ background: "var(--bg-subtle)", padding: "16px 20px", borderRadius: "12px", border: "1px solid var(--border-color)", marginBottom: "20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+                <div>
+                  <span style={{ fontSize: "12px", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)" }}>Verification Credibility</span>
+                  <div style={{ fontSize: "24px", fontWeight: 900, color: (submissionResult?.credibility_score ?? 50) >= 70 ? "#dc2626" : (submissionResult?.credibility_score ?? 50) >= 40 ? "#ea580c" : "#0284c7" }}>
+                    {submissionResult?.credibility_score ?? 50} <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-muted)" }}>/ 100 pts</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <span style={{
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                    fontWeight: 800,
+                    background: (submissionResult?.assessment === "CREDIBLE") ? "#dcfce7" : (submissionResult?.assessment === "POTENTIAL_COORDINATED_ABUSE") ? "#fee2e2" : "#fef9c3",
+                    color: (submissionResult?.assessment === "CREDIBLE") ? "#166534" : (submissionResult?.assessment === "POTENTIAL_COORDINATED_ABUSE") ? "#991b1b" : "#854d0e"
+                  }}>
+                    {submissionResult?.assessment?.replace(/_/g, " ") || "UNDER OBSERVATION"}
+                  </span>
+                  <span style={{
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                    fontWeight: 800,
+                    background: submissionResult?.trust_rank === "MOST_LIKELY_SCAM" ? "#fee2e2" : submissionResult?.trust_rank === "LIKELY_SCAM" ? "#ffedd5" : "#f1f5f9",
+                    color: submissionResult?.trust_rank === "MOST_LIKELY_SCAM" ? "#991b1b" : submissionResult?.trust_rank === "LIKELY_SCAM" ? "#9a3412" : "#475569"
+                  }}>
+                    Rank: {submissionResult?.trust_rank?.replace(/_/g, " ") || "UNVERIFIED"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Progress bar */}
+              <div style={{ width: "100%", height: "8px", background: "#e2e8f0", borderRadius: "999px", overflow: "hidden" }}>
+                <div style={{
+                  width: `${Math.max(5, Math.min(100, submissionResult?.credibility_score ?? 50))}%`,
+                  height: "100%",
+                  background: (submissionResult?.credibility_score ?? 50) >= 70 ? "#ef4444" : (submissionResult?.credibility_score ?? 50) >= 40 ? "#f97316" : "#3b82f6",
+                  borderRadius: "999px",
+                  transition: "width 0.4s ease"
+                }} />
+              </div>
+            </div>
+
+            {/* Signal Highlights */}
+            {submissionResult?.reason_codes && submissionResult.reason_codes.length > 0 && (
+              <div style={{ marginBottom: "16px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "6px" }}>
+                  Verification Signals Applied:
+                </div>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  {submissionResult.reason_codes.map((code, idx) => (
+                    <span key={idx} style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", padding: "3px 8px", borderRadius: "6px", fontSize: "11.5px", fontWeight: 600 }}>
+                      ✓ {code.replace(/_/g, " ")}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Inconsistencies / Warnings */}
+            {submissionResult?.inconsistencies && submissionResult.inconsistencies.length > 0 && (
+              <div style={{ background: "#fffbeb", border: "1px solid #fde68a", padding: "10px 14px", borderRadius: "8px", marginBottom: "18px" }}>
+                <div style={{ fontWeight: 700, fontSize: "12.5px", color: "#92400e", marginBottom: "4px" }}>⚠️ Automated Observation Notes:</div>
+                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px", color: "#b45309" }}>
+                  {submissionResult.inconsistencies.map((inc, i) => (
+                    <li key={i}>{inc}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "20px" }}>{success}</p>
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button onClick={() => { setSuccess(null); setSubmissionResult(null); }} className="btn btn-outline">
                 Report Another Incident
               </button>
               <Link to="/map" className="btn btn-primary">
-                View Scam Map
+                View On Scam Map
               </Link>
             </div>
           </div>
@@ -1174,9 +1320,9 @@ export const ReportPage = () => {
                           }}
                         >
                           {paymentAmountStatus.match === true ? (
-                            <span>✓ Amount Matched: Receipt amount (₹{paymentAmountStatus.detected.toLocaleString("en-IN")}) matches entered amount (+1.0 Trust Score bonus applied)</span>
+                            <span>✓ Amount Matched: Receipt amount (₹{paymentAmountStatus.detected.toLocaleString("en-IN")}) matches entered amount (+4.0 Evidence Points)</span>
                           ) : paymentAmountStatus.match === false ? (
-                            <span>⚠️ Amount Mismatch: Receipt image displays ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}, but you entered ₹{parseFloat(amountLost || 0).toLocaleString("en-IN")} (-1.0 Trust Score penalty applied)</span>
+                            <span>⚠️ Amount Mismatch: Receipt image displays ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}, but you entered ₹{parseFloat(amountLost || 0).toLocaleString("en-IN")} (-6.0 Evidence Penalty)</span>
                           ) : (
                             <span>ℹ️ Receipt detected: ₹{paymentAmountStatus.detected.toLocaleString("en-IN")}</span>
                           )}
@@ -1206,15 +1352,17 @@ export const ReportPage = () => {
                             borderRadius: "6px",
                             fontSize: "12px",
                             fontWeight: 600,
-                            background: paymentAmountStatus.isDuplicateUtr ? "#fef2f2" : "#eff6ff",
-                            border: `1px solid ${paymentAmountStatus.isDuplicateUtr ? "#fecaca" : "#bfdbfe"}`,
-                            color: paymentAmountStatus.isDuplicateUtr ? "#991b1b" : "#1d4ed8"
+                            background: paymentAmountStatus.isDuplicateUtr ? "#fef2f2" : paymentAmountStatus.isAtypicalJulian ? "#fffbeb" : "#eff6ff",
+                            border: `1px solid ${paymentAmountStatus.isDuplicateUtr ? "#fecaca" : paymentAmountStatus.isAtypicalJulian ? "#fde68a" : "#bfdbfe"}`,
+                            color: paymentAmountStatus.isDuplicateUtr ? "#991b1b" : paymentAmountStatus.isAtypicalJulian ? "#92400e" : "#1d4ed8"
                           }}
                         >
                           {paymentAmountStatus.isDuplicateUtr ? (
-                            <span>⚠️ Reused UTR Detected! UTR {paymentAmountStatus.utr} was already submitted in another report. Reused screenshot penalty (-3.0 Trust Score) will be applied.</span>
+                            <span>⚠️ Reused UTR Detected! UTR {paymentAmountStatus.utr} was already submitted in another report (duplicate receipt reuse penalized).</span>
+                          ) : paymentAmountStatus.isAtypicalJulian ? (
+                            <span>⚠️ Atypical Julian Day ({paymentAmountStatus.julianDay}) in 12-digit reference {paymentAmountStatus.utr} (flagged for counterfeit inspection).</span>
                           ) : (
-                            <span>🛡️ Extracted UTR: {paymentAmountStatus.utr} (Verified unique bank reference, +1.5 Trust Score bonus applied)</span>
+                            <span>🛡️ 12-Digit Banking UTR: {paymentAmountStatus.utr} (Julian day {paymentAmountStatus.julianDay} verified, +8.0 Evidence Points)</span>
                           )}
                         </div>
                       )}
@@ -1290,9 +1438,9 @@ export const ReportPage = () => {
                       }}
                     >
                       {commPhoneStatus.match === true ? (
-                        <span>✓ Call Log Match: Extracted number ({commPhoneStatus.detected}) matches reported number (+1.0 Trust Score bonus applied)</span>
+                        <span>✓ Call Log Match: Extracted number ({commPhoneStatus.detected}) matches reported number (+4.0 Evidence Points)</span>
                       ) : commPhoneStatus.match === false ? (
-                        <span>⚠️ Call Log Mismatch: Image displays ({commPhoneStatus.detected}), but reported identifier is ({identifierValue || "not specified"}) (-1.0 Trust Score penalty applied)</span>
+                        <span>⚠️ Call Log Mismatch: Image displays ({commPhoneStatus.detected}), but reported identifier is ({identifierValue || "not specified"}) (-6.0 Evidence Penalty)</span>
                       ) : (
                         <span>ℹ️ Scanned image: {commPhoneStatus.noSenderFound ? "No clear SMS sender ID found in image." : "No clear phone number detected in image. Ensure caller details are visible."}</span>
                       )}
@@ -1312,6 +1460,32 @@ export const ReportPage = () => {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
+
+              {/* Real-time Narrative & Contradiction Feedback (Techniques 6, 8, 9) */}
+              {note.trim().length > 0 && (
+                <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {computeNarrativeFeedback(note, amountLost, channel).map((fb, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        padding: "6px 10px",
+                        borderRadius: "6px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        background: fb.type === "warning" ? "#fef9c3" : fb.type === "tip" ? "#eff6ff" : fb.type === "success" ? "#f0fdf4" : "#f8fafc",
+                        border: `1px solid ${fb.type === "warning" ? "#fde047" : fb.type === "tip" ? "#bfdbfe" : fb.type === "success" ? "#bbf7d0" : "#e2e8f0"}`,
+                        color: fb.type === "warning" ? "#854d0e" : fb.type === "tip" ? "#1d4ed8" : fb.type === "success" ? "#166534" : "#64748b"
+                      }}
+                    >
+                      <span>{fb.icon}</span>
+                      <span>{fb.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {error && (

@@ -83,6 +83,11 @@ class NLPAnalysisResult:
     similarity_score_to_previous: float = 0.0
     llm_analysis: Optional[Dict[str, Any]] = None
 
+GENERIC_DEFAMATORY_TERMS = {
+    "fraud", "scam", "scammer", "chor", "thief", "cheat", "cheater",
+    "420", "fake", "bad", "harami", "beware", "looter", "liar", "fraudster"
+}
+
 def _normalize_text(text: str) -> str:
     """Normalize text by lowering, removing punctuation, and collapsing whitespace."""
     if not text:
@@ -192,7 +197,14 @@ def analyze_complaint_description(
     completeness = 0.0
     has_meaningful_details = False
 
-    if word_count < 4:
+    # Check for pure generic defamatory insults (Technique 8)
+    meaningful_words = [w for w in words if w not in {"this", "is", "a", "the", "he", "she", "they"}]
+    is_pure_generic_insult = bool(meaningful_words and all(w in GENERIC_DEFAMATORY_TERMS for w in meaningful_words))
+
+    if is_pure_generic_insult:
+        completeness = 1.0
+        has_meaningful_details = False
+    elif word_count < 4:
         # Trivial or one-word complaints (e.g. "scam", "fake number", "cheat")
         completeness = 2.0
     elif 4 <= word_count < 12:
@@ -207,11 +219,14 @@ def analyze_complaint_description(
         has_meaningful_details = True
 
     # Bonus for specific recognizable scam keywords
-    if detected_keywords:
+    if detected_keywords and not is_pure_generic_insult:
         completeness = min(15.0, completeness + min(3.0, len(detected_keywords) * 0.75))
 
     # 3. Detect Contradictions between narrative and form inputs
     contradictions = []
+    if is_pure_generic_insult:
+        contradictions.append("Complaint consists solely of generic defamatory insults without factual scam sequence or details.")
+
     extracted_amounts = extract_monetary_values(desc)
 
     # Contradiction: Narrative explicitly describes lost money, but form reports ₹0 lost
@@ -230,11 +245,22 @@ def analyze_complaint_description(
                 f"Reported amount ₹{claimed_amount:,.0f} differs substantially from text figure ₹{top_amt:,.0f}."
             )
 
-    # Contradiction: Channel mismatch (e.g. text says "received WhatsApp video call", but channel is "Fake website")
+    # Contradiction: Channel mismatch (Technique 6)
     if "video call" in norm_desc and reported_channel == "Fake website":
         contradictions.append("Description states video call occurred, but channel selected was Fake website.")
     elif "sms" in norm_desc and reported_channel == "Phone call" and "call" not in norm_desc:
         contradictions.append("Description indicates SMS message, but channel chosen was Phone call.")
+    elif "qr" in norm_desc and reported_channel == "Phone call" and "scan" in norm_desc:
+        contradictions.append("Description states QR scan transaction occurred, but channel chosen was Phone call.")
+
+    # Timeline feasibility check (Technique 9)
+    year_matches = re.findall(r"\b(20[1-3][0-9])\b", desc)
+    for yr in year_matches:
+        y_int = int(yr)
+        if y_int > 2026:
+            contradictions.append(f"Description cites future year ({y_int}), indicating fabricated or corrupted narrative.")
+        elif y_int < 2020:
+            contradictions.append(f"Incident year ({y_int}) is too stale (>6 years) for real-time scam threat map.")
 
     # 4. Check similarity against prior complaints for this identifier (Template / Duplicate attack)
     max_sim = 0.0

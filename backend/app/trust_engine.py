@@ -272,7 +272,9 @@ class TrustEngine:
         amount_lost_inr: float = 0.0,
         payment_screenshot: Optional[str] = None,
         communication_screenshot: Optional[str] = None,
-        note: Optional[str] = None
+        note: Optional[str] = None,
+        channel: str = "Phone call",
+        scam_type: str = "digital-arrest"
     ) -> Dict[str, Any]:
         """
         Evaluate an incoming report using the Intelligent Fake vs. Genuine Complaint Verification Engine (0 - 100 points).
@@ -309,8 +311,8 @@ class TrustEngine:
             normalized_value=normalized_value,
             reporter_id=reporter_id,
             ip_prefix=ip_prefix,
-            channel="Phone call",
-            scam_type="digital-arrest",
+            channel=channel,
+            scam_type=scam_type,
             amount_lost_inr=amount_lost_inr,
             payment_screenshot=payment_screenshot,
             communication_screenshot=communication_screenshot,

@@ -174,11 +174,11 @@ def analyze_screenshot(payload: OCRAnalyzeRequest, db: Session = Depends(get_db)
                     "message": f"Mismatch: SMS proof shows {sender_ids[0]}, which does not match {id_val}. (-1.0 Penalty)"
                 }
 
-    # 4. Evaluate UTR Uniqueness and Integrity
+    # 4. Evaluate UTR Uniqueness, Julian Date, and Integrity
     detected_utr = utrs[0] if utrs else None
     utr_res: Dict[str, Any] = {
         "detected_utr": detected_utr,
-        "is_valid_format": bool(detected_utr and len(detected_utr) == 12),
+        "is_valid_format": bool(detected_utr and len(detected_utr) == 12 and detected_utr.isdigit()),
         "is_duplicate": False,
         "prior_report_id": None,
         "score_impact": 0.0,
@@ -196,7 +196,12 @@ def analyze_screenshot(payload: OCRAnalyzeRequest, db: Session = Depends(get_db)
                 utr_res["message"] = f"Reused UTR Detected! UTR {detected_utr} was already submitted in earlier report {prior_report.report_id}. Duplicate receipt reuse penalized (-3.0 Score)."
             else:
                 utr_res["score_impact"] = 1.5
-                utr_res["message"] = f"Valid Unique UTR Detected: {detected_utr}. Verified transaction reference! (+1.5 Trust Score)"
+                julian_str = detected_utr[1:4]
+                julian_day = int(julian_str)
+                if julian_day < 1 or julian_day > 366:
+                    utr_res["message"] = f"12-digit UTR Detected: {detected_utr} (Note: Atypical Julian day {julian_str} flagged for inspection)."
+                else:
+                    utr_res["message"] = f"Valid 12-digit Banking UTR Detected: {detected_utr} (Julian day {julian_str} verified). (+1.5 Trust Score)"
         else:
             utr_res["score_impact"] = -2.5
             utr_res["message"] = f"Invalid UTR format: {detected_utr} (must be exactly 12 digits)."

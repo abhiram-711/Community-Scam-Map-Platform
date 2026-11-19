@@ -100,7 +100,9 @@ def submit_report(payload: ReportCreate, db: Session = Depends(get_db)):
         amount_lost_inr=float(payload.amount_lost_inr or 0.0),
         payment_screenshot=payload.payment_screenshot,
         communication_screenshot=payload.communication_screenshot,
-        note=payload.note
+        note=payload.note,
+        channel=payload.channel,
+        scam_type=payload.scam_type
     )
 
     # 7. Check existing reports for display masking
@@ -211,5 +213,13 @@ def submit_report(payload: ReportCreate, db: Session = Depends(get_db)):
     return ReportResponse(
         report_id=report_id,
         case_id=case_id,
-        merged=trust_eval["is_merged"]
+        merged=trust_eval["is_merged"],
+        credibility_score=trust_eval.get("credibility_score", 50.0),
+        abuse_risk_score=trust_eval.get("abuse_risk_score", 0.0),
+        assessment=trust_eval.get("internal_assessment", "LOW_CONFIDENCE"),
+        confidence_level=trust_eval.get("confidence_level", "LOW"),
+        trust_rank=trust_eval.get("trust_rank", "UNVERIFIED"),
+        reason_codes=trust_eval.get("reason_codes", []),
+        inconsistencies=trust_eval.get("verification_data", {}).get("inconsistencies", []),
+        evidence_quality_score=trust_eval.get("evidence_quality_score", 0.0)
     )
