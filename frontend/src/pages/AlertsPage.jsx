@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
+import { resolveCurrentLocation } from "../utils/locationResolver";
 
 export const AlertsPage = () => {
   const { t, activePincode, setActivePincode } = useApp();
@@ -15,33 +16,29 @@ export const AlertsPage = () => {
     fetchAlerts(pincode);
   }, []);
 
-  const detectMyLocation = () => {
-    if (!navigator.geolocation) {
-      setError("Geolocation is not supported by your browser.");
-      return;
-    }
+  const detectMyLocation = async () => {
     setDetectingLoc(true);
     setError(null);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const nearest = await api.detectArea(pos.coords.latitude, pos.coords.longitude);
-          if (nearest && nearest.pincode) {
-            setPincode(nearest.pincode);
-            fetchAlerts(nearest.pincode);
-          }
-        } catch (err) {
-          setError("Failed to resolve nearest community area.");
-        } finally {
-          setDetectingLoc(false);
+    try {
+      const loc = await resolveCurrentLocation();
+      if (loc && loc.pincode) {
+        setPincode(loc.pincode);
+        if (typeof setActivePincode === "function") {
+          setActivePincode(loc.pincode);
         }
-      },
-      (err) => {
-        setDetectingLoc(false);
-        setError("Location permission was denied or unavailable.");
-      },
-      { timeout: 7000, enableHighAccuracy: false }
-    );
+        fetchAlerts(loc.pincode);
+      } else {
+        const nearest = await api.detectArea(loc.latitude, loc.longitude);
+        if (nearest && nearest.pincode) {
+          setPincode(nearest.pincode);
+          fetchAlerts(nearest.pincode);
+        }
+      }
+    } catch (err) {
+      setError("Location permission was denied or unavailable.");
+    } finally {
+      setDetectingLoc(false);
+    }
   };
 
   const fetchAlerts = async (targetPin) => {

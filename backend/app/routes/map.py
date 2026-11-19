@@ -15,7 +15,8 @@ from backend.app.geo_areas import (
     AREA_DATABASE,
     get_area_by_pincode,
     find_areas_within_radius,
-    find_nearest_area
+    find_nearest_area,
+    resolve_pincode_coordinates
 )
 
 router = APIRouter(tags=["Map"])
@@ -54,20 +55,24 @@ def get_map_clusters(
         clean_pin = pincode.strip()
         nearby_areas = find_areas_within_radius(clean_pin, radius_km)
         target_pincodes = {a["pincode"]: a for a in nearby_areas}
-        # Always ensure center pin is included if in DB
-        if clean_pin in AREA_DATABASE and clean_pin not in target_pincodes:
-            target_pincodes[clean_pin] = AREA_DATABASE[clean_pin]
+        # Always ensure queried pin is included
+        if clean_pin not in target_pincodes:
+            target_pincodes[clean_pin] = resolve_pincode_coordinates(clean_pin)
+        reports_query = db.query(Report).filter(
+            Report.is_accepted == True,
+            Report.pincode.in_(list(target_pincodes.keys()))
+        )
     else:
-        # All known areas in DB
-        target_pincodes = AREA_DATABASE
+        # All known areas and reports across community
+        target_pincodes = dict(AREA_DATABASE)
+        reports_query = db.query(Report).filter(
+            Report.is_accepted == True
+        )
 
     cutoff_aware = now - timedelta(days=days)
 
-    # Query accepted reports within target pincodes
-    reports = db.query(Report).filter(
-        Report.is_accepted == True,
-        Report.pincode.in_(list(target_pincodes.keys()))
-    ).all()
+    # Query accepted reports
+    reports = reports_query.all()
 
     # Timezone-aware filtering to prevent month-old reports from appearing on the map
     valid_reports = []
@@ -88,7 +93,12 @@ def get_map_clusters(
     for pin, pin_reports in clusters_by_pin.items():
         area_info = target_pincodes.get(pin) or AREA_DATABASE.get(pin)
         if not area_info:
-            continue
+            sample = pin_reports[0] if pin_reports else None
+            area_info = resolve_pincode_coordinates(
+                pin,
+                fallback_locality=sample.locality if sample else None,
+                fallback_city=sample.city if sample else None
+            )
             
         count = len(pin_reports)
         
