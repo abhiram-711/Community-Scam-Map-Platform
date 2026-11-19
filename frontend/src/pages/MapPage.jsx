@@ -10,89 +10,100 @@ export const MapPage = () => {
   const [days, setDays] = useState(7);
   const [radius, setRadius] = useState(10);
   const [pincodeFilter, setPincodeFilter] = useState(activePincode || "");
+  const [detectedLocality, setDetectedLocality] = useState("");
   const [clusters, setClusters] = useState([]);
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState("map"); // "map" or "list"
-  const [detectingLoc, setDetectingLoc] = useState(false);
+  const [detectingLoc, setDetectingLoc] = useState(true);
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
+  const userLocationDataRef = useRef(null);
+  const hasAutoLocated = useRef(false);
 
-  // 100% Accurate Device Location & GPS Centering
-  const detectMyLocation = async () => {
+  // Apply resolved GPS coordinates and beacon directly to Leaflet Map
+  const applyLocationToMap = (loc) => {
+    if (!loc || !loc.latitude || !loc.longitude) return;
+    userLocationDataRef.current = loc;
+    hasAutoLocated.current = true;
+
+    if (loc.pincode) {
+      setPincodeFilter(loc.pincode);
+      if (typeof setActivePincode === "function") {
+        setActivePincode(loc.pincode);
+      }
+    }
+    if (loc.locality) {
+      setDetectedLocality(loc.locality);
+    }
+
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo([loc.latitude, loc.longitude], 14, { animate: true, duration: 1.2 });
+
+      if (userMarkerRef.current) {
+        userMarkerRef.current.remove();
+      }
+
+      const beaconIcon = L.divIcon({
+        className: "user-gps-beacon",
+        html: `
+          <div style="position:relative; width:28px; height:28px; display:flex; align-items:center; justify-content:center;">
+            <div style="position:absolute; width:28px; height:28px; background:#3b82f6; border-radius:50%; opacity:0.4; animation:spin 2s linear infinite;"></div>
+            <div style="position:absolute; width:15px; height:15px; background:#2563eb; border:2.5px solid #ffffff; border-radius:50%; box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>
+          </div>
+        `,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+
+      const marker = L.marker([loc.latitude, loc.longitude], { icon: beaconIcon }).addTo(mapInstanceRef.current);
+      marker.bindPopup(`
+        <div style="font-family:sans-serif; min-width:170px; padding:2px;">
+          <div style="font-size:13px; font-weight:800; color:#1e3a8a; margin-bottom:4px;">📍 You Are Here</div>
+          <div style="font-size:12px; color:#475569; margin-bottom:4px;">${loc.locality}</div>
+          <div style="font-size:12px; font-weight:700; color:#0f172a;">PIN: ${loc.pincode || "Detected Area"}</div>
+        </div>
+      `).openPopup();
+
+      userMarkerRef.current = marker;
+    }
+  };
+
+  // 100% Accurate Device Location & GPS Centering (Runs Automatically On Load)
+  const detectMyLocation = async (isManual = false) => {
     setDetectingLoc(true);
     try {
       const loc = await resolveCurrentLocation();
       if (loc && loc.latitude && loc.longitude) {
-        if (loc.pincode) {
-          setPincodeFilter(loc.pincode);
-          if (typeof setActivePincode === "function") {
-            setActivePincode(loc.pincode);
-          }
-        }
-
-        if (mapInstanceRef.current) {
-          // Smoothly fly right to the user's exact GPS coordinates
-          mapInstanceRef.current.flyTo([loc.latitude, loc.longitude], 14, { animate: true, duration: 1.2 });
-
-          // Clear any existing user marker
-          if (userMarkerRef.current) {
-            userMarkerRef.current.remove();
-          }
-
-          // Live Blue Pulsing Beacon at exact GPS coordinates
-          const beaconIcon = L.divIcon({
-            className: "user-gps-beacon",
-            html: `
-              <div style="position:relative; width:28px; height:28px; display:flex; align-items:center; justify-content:center;">
-                <div style="position:absolute; width:28px; height:28px; background:#3b82f6; border-radius:50%; opacity:0.4; animation:spin 2s linear infinite;"></div>
-                <div style="position:absolute; width:15px; height:15px; background:#2563eb; border:2.5px solid #ffffff; border-radius:50%; box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>
-              </div>
-            `,
-            iconSize: [28, 28],
-            iconAnchor: [14, 14]
-          });
-
-          const marker = L.marker([loc.latitude, loc.longitude], { icon: beaconIcon }).addTo(mapInstanceRef.current);
-          marker.bindPopup(`
-            <div style="font-family:sans-serif; min-width:170px; padding:2px;">
-              <div style="font-size:13px; font-weight:800; color:#1e3a8a; margin-bottom:4px;">📍 You Are Here</div>
-              <div style="font-size:12px; color:#475569; margin-bottom:4px;">${loc.locality}</div>
-              <div style="font-size:12px; font-weight:700; color:#0f172a;">PIN: ${loc.pincode || "Exact Area"}</div>
-            </div>
-          `).openPopup();
-
-          userMarkerRef.current = marker;
-        }
+        applyLocationToMap(loc);
       }
     } catch (err) {
-      console.warn("Location detection error:", err);
-      // If permission denied or fallback needed, try backend anchor
+      console.warn("Direct auto-location error:", err);
+      // Fallback to backend anchor if available
       try {
-        const coords = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(p => res(p.coords), rej, { enableHighAccuracy: false, timeout: 5000 }));
+        const coords = await new Promise((res, rej) =>
+          navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { enableHighAccuracy: false, timeout: 5000 })
+        );
         const nearest = await api.detectArea(coords.latitude, coords.longitude);
         if (nearest && nearest.pincode) {
-          setPincodeFilter(nearest.pincode);
-          if (mapInstanceRef.current) {
-            mapInstanceRef.current.flyTo([nearest.latitude, nearest.longitude], 13);
-          }
+          applyLocationToMap({
+            latitude: nearest.latitude,
+            longitude: nearest.longitude,
+            pincode: nearest.pincode,
+            locality: `${nearest.area}, ${nearest.city}`
+          });
         }
       } catch (e) {
-        alert("Location access unavailable. You can enter your 6-digit PIN code manually in the search box.");
+        if (isManual) {
+          alert("Location access unavailable. You can enter your 6-digit PIN code in the search box.");
+        }
       }
     } finally {
       setDetectingLoc(false);
     }
   };
-
-  // Auto-detect on first visit if no pincode is set
-  useEffect(() => {
-    if (!activePincode && !pincodeFilter && typeof navigator !== "undefined" && navigator.geolocation) {
-      detectMyLocation();
-    }
-  }, []);
 
   // Load map data
   useEffect(() => {
@@ -111,12 +122,11 @@ export const MapPage = () => {
     }
   };
 
-  // Initialize Leaflet Map once
+  // Initialize Leaflet Map once & Directly Auto-Detect Location on Open
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
-      // Default center to Bengaluru
       const map = L.map(mapContainerRef.current, {
         scrollWheelZoom: true
       }).setView([12.9716, 77.5946], 11);
@@ -127,7 +137,15 @@ export const MapPage = () => {
 
       markersLayerRef.current = L.layerGroup().addTo(map);
       mapInstanceRef.current = map;
+
+      // Apply location if already resolved
+      if (userLocationDataRef.current) {
+        applyLocationToMap(userLocationDataRef.current);
+      }
     }
+
+    // DIRECT AUTO-DETECT IMMEDIATELY ON MOUNT
+    detectMyLocation(false);
 
     return () => {
       if (mapInstanceRef.current) {
@@ -252,8 +270,8 @@ export const MapPage = () => {
       markersLayerRef.current.addLayer(marker);
     });
 
-    // Fit map to markers if any
-    if (clusters.length > 0 && mapInstanceRef.current && markersLayerRef.current) {
+    // Fit map to markers only if user hasn't auto-located yet and no specific PIN is searched
+    if (!hasAutoLocated.current && !pincodeFilter && clusters.length > 0 && mapInstanceRef.current && markersLayerRef.current) {
       try {
         const group = new L.featureGroup(markersLayerRef.current.getLayers());
         const bounds = group.getBounds();
@@ -301,7 +319,7 @@ export const MapPage = () => {
               <label className="form-label" style={{ fontSize: "13.5px", margin: 0 }}>Filter PIN Code (Optional)</label>
               <button
                 type="button"
-                onClick={detectMyLocation}
+                onClick={() => detectMyLocation(true)}
                 disabled={detectingLoc}
                 style={{
                   background: "none",
@@ -316,7 +334,7 @@ export const MapPage = () => {
                   padding: 0
                 }}
               >
-                {detectingLoc ? "Detecting..." : "📍 Near Me"}
+                {detectingLoc ? "Detecting..." : "📍 Re-center on Me"}
               </button>
             </div>
             <input
@@ -327,6 +345,12 @@ export const MapPage = () => {
               className="form-input"
               style={{ height: "40px", fontSize: "14px" }}
             />
+            {detectedLocality && (
+              <div style={{ marginTop: "4px", fontSize: "11.5px", color: "#166534", fontWeight: 700, display: "flex", alignItems: "center", gap: "4px" }}>
+                <span>✓ Auto-located:</span>
+                <span>{detectedLocality} ({pincodeFilter})</span>
+              </div>
+            )}
           </div>
 
           <div>
@@ -362,7 +386,32 @@ export const MapPage = () => {
         </div>
 
         {/* MAP VIEW */}
-        <div style={{ display: viewMode === "map" ? "block" : "none" }}>
+        <div style={{ display: viewMode === "map" ? "block" : "none", position: "relative" }}>
+          {detectingLoc && (
+            <div style={{
+              position: "absolute",
+              top: "14px",
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 1000,
+              background: "rgba(255, 255, 255, 0.94)",
+              backdropFilter: "blur(6px)",
+              border: "1.5px solid #93c5fd",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.15)",
+              padding: "7px 18px",
+              borderRadius: "999px",
+              fontSize: "13px",
+              fontWeight: 800,
+              color: "#1d4ed8",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              pointerEvents: "none"
+            }}>
+              <span style={{ width: "12px", height: "12px", border: "2px solid #93c5fd", borderTopColor: "#1d4ed8", borderRadius: "50%", display: "inline-block", animation: "spin 1s linear infinite" }} />
+              <span>Directly auto-detecting your location...</span>
+            </div>
+          )}
           <div ref={mapContainerRef} className="map-container" />
           <div style={{ display: "flex", gap: "20px", marginTop: "14px", fontSize: "13.5px", color: "var(--text-muted)", flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ fontWeight: 600 }}>Severity Scale:</span>
